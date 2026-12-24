@@ -39,6 +39,7 @@ files = {
     "usr/sbin/mudi-slint-mode": (Path("package/mudi-slint-mode").read_bytes(), 0o755),
     "usr/libexec/mudi-slint-watch": (Path("package/mudi-slint-watch").read_bytes(), 0o755),
     "etc/init.d/mudi-slint": (Path("package/mudi-slint.init").read_bytes(), 0o755),
+    "etc/init.d/mudi-slint-keys": (Path("package/mudi-slint-keys.init").read_bytes(), 0o755),
     "usr/share/mudi-slint/MudiScreen-NOTICE": (Path("docs/upstream/NOTICE").read_bytes(), 0o644),
     "usr/share/mudi-slint/MudiScreen-LICENSE": (Path("docs/upstream/LICENSE").read_bytes(), 0o644),
     "usr/share/mudi-slint/dashboard-LICENSE": (Path("docs/dashboard-LICENSE").read_bytes(), 0o644),

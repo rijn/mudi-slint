@@ -1,3 +1,4 @@
+mod buttons;
 mod chart;
 mod check;
 mod demo;
@@ -73,6 +74,12 @@ impl Display {
 }
 fn preview(folder: &Path) -> Result<()> {
     let mut display = Display::new()?;
+    for (file, target) in [("switch-slint", "Mudi Slint"), ("switch-stock", "GL.iNet")] {
+        display.ui.set_switching(target.into());
+        display.render();
+        display.png(&folder.join(format!("{file}.png")))?;
+    }
+    display.ui.set_switching("".into());
     let d = demo::data();
     fs::create_dir_all(folder)?;
     let mut nav = Nav::new();
@@ -128,10 +135,17 @@ fn main() -> Result<()> {
     }
     let args = std::env::args().skip(1).collect::<Vec<_>>();
     match args.as_slice() {
+        [flag, target, pid] if flag == "--transition" => runtime::transition(target, pid.parse()?),
+        [flag] if flag == "--buttons" => buttons::run(),
+        [flag] if flag == "--check-display" => {
+            check::hardware()?;
+            router::lock_len()?;
+            Ok(())
+        }
         [flag] if flag == "--run" => runtime::run(),
         [flag] if flag == "--check" => check::check(),
         [flag, dir] if flag == "--demo" => preview(Path::new(dir)),
-        _ => Err("Use --demo DIRECTORY | --check | --run".into()),
+        _ => Err("Use --demo DIRECTORY | --check | --check-display | --run | --buttons".into()),
     }
 }
 

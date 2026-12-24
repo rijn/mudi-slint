@@ -1,23 +1,49 @@
 #!/bin/sh
-# Record enabled and running state separately. Never replace the vendor service.
+# Save the original display policy once. Button switches only change which
+# of the two displays owns the framebuffer and starts at the next boot.
 set -eu
 umask 077
-init=/etc/init.d/mudi-slint
 state=/etc/mudi-slint.previous
 trial=/var/run/mudi-slint.trial
 bl=/sys/class/backlight/soc:backlight/brightness
 blank=/sys/class/graphics/fb0/blank
 ready=/var/run/mudi-slint/ready
 previous="homebutton citydash gl_screen"
+keys=mudi-slint-keys
+slint=mudi-slint
+stock=gl_screen
+
+# Serialize button, CLI, watchdog and upgrade requests. A failed first frame
+# is handled by the in-flight transaction's own EXIT trap.
+exec 9>/var/run/mudi-slint-mode.lock
+flock -n 9 || { echo "Display switch already in progress" >&2; exit 1; }
+
 svc() { "/etc/init.d/$1" "$2" >/dev/null 2>&1; }
-# procd acknowledges a stop before the old process has necessarily exited.
 wait_stopped() {
     retries=0
     while svc "$1" running; do
         retries=$((retries + 1))
-        if [ "$retries" -gt 10 ]; then echo "$1 still running" >&2; return 1; fi
-        sleep 1
+        if [ "$retries" -gt 50 ]; then echo "$1 still running" >&2; return 1; fi
+        sleep 0.2
     done
+}
+stop_service() {
+    if svc "$1" running; then svc "$1" stop; fi
+    wait_stopped "$1"
+}
+start_display() {
+    if ! svc "$1" running; then svc "$1" start; fi
+    if [ "$1" = "$stock" ]; then
+        ubus -t 10 wait_for gl_screen
+    else
+        i=0
+        while [ ! -s "$ready" ]; do
+            i=$((i + 1))
+            if [ "$i" -gt 60 ]; then echo "No first frame" >&2; return 1; fi
+            sleep 0.2
+        done
+    fi
+    svc "$1" running
 }
 save_state() {
     file=$1
@@ -36,18 +62,22 @@ restore() {
     elif [ -f "$state" ]; then file=$state
     else echo "No saved screen state" >&2; return 1
     fi
-    if [ "$1" != recover ] && svc mudi-slint running; then
-        svc mudi-slint stop
-        wait_stopped mudi-slint
+    if [ "$file" = "$state" ]; then
+        stop_service "$keys"
+        svc "$keys" disable
+        svc "$slint" disable
     fi
-    if [ "$file" = "$state" ]; then "$init" disable || true; fi
+    if [ "$1" != recover ]; then stop_service "$slint"; fi
+    # Restore can be called from either UI, including a stock selection
+    # made after installing over a third-party dashboard.
+    if ! grep -qx "running $stock" "$file"; then stop_service "$stock"; fi
     level=$(awk '$1=="brightness"{print $2}' "$file")
     echo "$level" > "$bl"
     echo 0 > "$blank"
     for s in gl_screen citydash homebutton; do
         [ -x "/etc/init.d/$s" ] || continue
-        if [ "$file" = "$state" ] && grep -qx "enabled $s" "$file"; then
-            svc "$s" enable
+        if [ "$file" = "$state" ]; then
+            if grep -qx "enabled $s" "$file"; then svc "$s" enable; else svc "$s" disable; fi
         fi
         if grep -qx "running $s" "$file" && ! svc "$s" running; then
             svc "$s" start
@@ -56,41 +86,100 @@ restore() {
     rm -f "$file"
 }
 activate() {
-    if [ -e "$state" ] || [ -e "$trial" ] || "$init" running >/dev/null 2>&1; then
+    if [ -e "$state" ] || [ -e "$trial" ] || svc "$slint" running; then
         echo "Already active. Use mudi-slint-mode restore first." >&2
         exit 1
     fi
     /usr/bin/mudi-slint --check
     if [ "$1" = try ]; then save_state "$trial"; else save_state "$state"; fi
-    trap 'if [ -f "$trial" ] || [ -f "$state" ]; then restore restore; fi' EXIT
+    trap 'restore restore' EXIT
     trap 'exit 1' HUP INT TERM
     for s in $previous; do
         [ -x "/etc/init.d/$s" ] || continue
-        if svc "$s" running; then svc "$s" stop; fi
+        stop_service "$s"
         if [ "$1" = enable ] && svc "$s" enabled; then svc "$s" disable; fi
     done
-    for s in $previous; do
-        [ -x "/etc/init.d/$s" ] || continue
-        wait_stopped "$s"
-    done
-    "$init" start
-    i=0
-    while [ ! -s "$ready" ]; do
-        i=$((i + 1))
-        if [ "$i" -gt 12 ]; then echo 'No first frame' >&2; exit 1; fi
-        sleep 1
-    done
+    start_display "$slint"
     if [ "$1" = try ]; then
         echo "Trial active for 90 seconds"
         sleep 90
     else
-        "$init" enable
+        svc "$slint" enable
+        svc "$keys" enable
+        svc "$keys" start
+        svc "$keys" running
         trap - EXIT HUP INT TERM
         echo "Mudi Slint active"
     fi
 }
+# After procd acknowledges a GL stop it can take five seconds to reap
+# the old process. Pause only that outgoing framebuffer writer during the
+# grace period. procd retains full control over termination and respawn.
+paused=
+resume_stock() {
+    if [ -n "$paused" ] && [ "$(readlink "/proc/$paused/exe")" = /usr/bin/gl_screen ]; then
+        kill -CONT "$paused" 2>/dev/null || true
+    fi
+    paused=
+}
+show_transition() {
+    if [ "$1" = "$stock" ]; then
+        pid=$(ubus call service list '{"name":"gl_screen"}' | jsonfilter -e '@["gl_screen"].instances.*.pid' || true)
+        svc "$1" stop
+        case "$pid" in
+            ""|*[!0-9]*) wait_stopped "$1" ;;
+            *)
+                if [ "$(readlink "/proc/$pid/exe")" = /usr/bin/gl_screen ]; then
+                    paused=$pid
+                    if ! kill -STOP "$pid" 2>/dev/null; then
+                        paused=
+                        wait_stopped "$1"
+                    fi
+                fi ;;
+        esac
+    else
+        stop_service "$1"
+    fi
+    /usr/bin/mudi-slint --transition "$2" "${paused:-0}" || echo "Switch preview unavailable" >&2
+    resume_stock
+    wait_stopped "$1"
+}
+handoff() {
+    if [ "$3" = forward ]; then show_transition "$1" "$2"; else stop_service "$1"; fi
+    # Only the owner that has finished starting should be selected at boot.
+    # Keep the old startup entry until its replacement is ready.
+    start_display "$2"
+    svc "$2" enable
+    svc "$1" disable
+    if [ "$2" = "$stock" ]; then
+        echo 0 > "$blank"
+        if [ "$(cat "$bl")" -eq 0 ]; then
+            awk '$1=="brightness"{print $2}' "$state" > "$bl"
+        fi
+    fi
+}
+toggle() {
+    [ -s "$state" ] && [ ! -e "$trial" ] || { echo "Enable Slint first" >&2; exit 1; }
+    if svc "$slint" running && ! svc "$stock" running; then
+        from=$slint
+        to=$stock
+    elif svc "$stock" running && ! svc "$slint" running; then
+        from=$stock
+        to=$slint
+        /usr/bin/mudi-slint --check-display
+    else
+        echo "Expected exactly one active display" >&2
+        exit 1
+    fi
+    trap 'resume_stock; echo "Restoring $from" >&2; handoff "$to" "$from" rollback' EXIT
+    trap 'exit 1' HUP INT TERM
+    handoff "$from" "$to" forward
+    trap - EXIT HUP INT TERM
+    echo "$to active"
+}
 case "${1:-}" in
     try|enable) activate "$1" ;;
+    toggle) toggle ;;
     restore|recover) restore "$1" ;;
-    *) echo "Usage: mudi-slint-mode try | enable | restore" >&2; exit 2 ;;
+    *) echo "Usage: mudi-slint-mode try | enable | toggle | restore" >&2; exit 2 ;;
 esac

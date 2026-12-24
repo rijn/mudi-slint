@@ -89,29 +89,3 @@ impl Drag {
         }
     }
 }
-
-#[derive(Default)]
-pub struct PowerKey {
-    press: Option<std::time::Instant>,
-    release: Option<std::time::Instant>,
-}
-impl PowerKey {
-    pub fn edge(&mut self, down: bool, now: std::time::Instant) {
-        if down {
-            self.press.get_or_insert(now);
-            self.release = None;
-        } else if self.press.is_some() {
-            self.release = Some(now);
-        }
-    }
-    // PMIC contacts can bounce for ~200 ms on this model.
-    pub fn poll(&mut self, now: std::time::Instant) -> Option<bool> {
-        let end = self.release?;
-        if now.duration_since(end).as_millis() < 220 {
-            return None;
-        }
-        self.release = None;
-        let ms = end.duration_since(self.press.take()?).as_millis();
-        (ms < 4000).then_some(ms >= 800)
-    }
-}

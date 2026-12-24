@@ -4,6 +4,8 @@ set -e
 if [ -e /etc/mudi-slint.previous ] || [ -e /var/run/mudi-slint.trial ]; then
     /usr/sbin/mudi-slint-mode restore
 else
+    if /etc/init.d/mudi-slint-keys running; then /etc/init.d/mudi-slint-keys stop; fi
+    /etc/init.d/mudi-slint-keys disable || true
     if /etc/init.d/mudi-slint running; then /etc/init.d/mudi-slint stop; fi
     /etc/init.d/mudi-slint disable || true
 fi

@@ -1,6 +1,5 @@
 use crate::{demo, input::*, model::*, screens::*, Glyph, Kind};
 use serde_json::json;
-use std::time::{Duration, Instant};
 
 #[test]
 fn home_fits_two_cards_and_six_tiles_without_scrolling() {
@@ -271,22 +270,6 @@ fn type_b_keeps_axes_and_ignores_another_contact() {
     f.event(3, 54, 95);
     assert_eq!(f.event(0, 0, 0), Some(Touch::Down(12, 95)));
     assert_eq!(f.event(0, 3, 0), Some(Touch::Cancel));
-}
-#[test]
-fn power_key_bounce_is_one_tap() {
-    let mut key = PowerKey::default();
-    let t = Instant::now();
-    let at = |n| t + Duration::from_millis(n);
-    key.edge(true, t);
-    key.edge(false, at(20));
-    assert_eq!(key.poll(at(35)), None);
-    key.edge(true, at(100));
-    key.edge(false, at(165));
-    assert_eq!(key.poll(at(401)), Some(false));
-    assert_eq!(key.poll(at(402)), None);
-    key.edge(true, at(550));
-    key.edge(false, at(1700));
-    assert_eq!(key.poll(at(2000)), Some(true));
 }
 #[test]
 fn primary_carrier_and_invalid_modem_metrics() {

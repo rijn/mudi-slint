@@ -254,6 +254,7 @@ component Card inherits Rectangle {
 export component Panel inherits Window {
     width: 240px; height: 320px; background: #0b1220;
     in property <string> heading;
+    in property <string> switching;
     in property <string> network;
     in property <string> wan;
     in property <int> bars;
@@ -341,5 +342,30 @@ export component Panel inherits Window {
         x: 7px; y: 259px; width: 226px; height: 54px; background: #222e46;
         border-radius: 12px; border-width: 1px; border-color: #455066;
         Label { width: 210px; text: root.notice; horizontal-alignment: center; wrap: word-wrap; }
+    }
+    if root.switching != "" : Rectangle {
+        background: #0b1220;
+        Image { y: 79px; width: 82px; height: 46px; source: @image-url("topology/mudi.svg"); }
+        Label {
+            y: 145px; width: 220px; height: 22px;
+            text: "Switching to"; color: #a6b5ca; font-size: 15px;
+            horizontal-alignment: center;
+        }
+        Label {
+            y: 168px; width: 228px; height: 37px;
+            text: root.switching; font-size: 25px; font-weight: 700;
+            horizontal-alignment: center;
+        }
+        if root.switching == "GL.iNet" : Label {
+            y: 218px; width: 220px; height: 22px; horizontal-alignment: center;
+            text: "About 15 seconds"; color: #78b9ff; font-size: 14px;
+        }
+        if root.switching == "Mudi Slint" : Rectangle {
+            for i in 3 : Rectangle {
+                x: 102px + i * 14px; y: 225px; width: 8px; height: 8px;
+                border-radius: 4px;
+                background: i == floor(root.phase * 3) ? #50e3b3 : #34435b;
+            }
+        }
     }
 }

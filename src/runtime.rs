@@ -1,6 +1,7 @@
 use crate::{
+    buttons::{self, Press},
     check,
-    input::{Drag, Finger, Gesture, PowerKey, Touch},
+    input::{Drag, Finger, Gesture, Touch},
     model::Data,
     router,
     screens::{layout, Action, Nav, Page},
@@ -21,25 +22,21 @@ use std::{
 
 enum Event {
     Touch(Touch),
-    Power(bool),
+    PowerTap,
     Lost,
     Data(Box<Data>),
     Scan(std::result::Result<Vec<crate::model::Network>, &'static str>),
     Done(&'static str),
 }
-fn read_events(mut f: File, power: bool, tx: Sender<Event>) {
+fn read_touch(mut f: File, tx: Sender<Event>) {
     let mut finger = Finger::default();
     let mut raw = [0u8; 24];
     while f.read_exact(&mut raw).is_ok() {
         let kind = u16::from_ne_bytes([raw[16], raw[17]]);
         let code = u16::from_ne_bytes([raw[18], raw[19]]);
         let value = i32::from_ne_bytes(raw[20..24].try_into().unwrap());
-        let msg = if power {
-            (kind == 1 && code == 116 && matches!(value, 0 | 1)).then_some(Event::Power(value == 1))
-        } else {
-            finger.event(kind, code, value).map(Event::Touch)
-        };
-        if let Some(event) = msg {
+        if let Some(touch) = finger.event(kind, code, value) {
+            let event = Event::Touch(touch);
             if tx.send(event).is_err() {
                 return;
             }
@@ -121,6 +118,70 @@ impl Screen {
         Ok(())
     }
 }
+// During procd's stop grace period the old GL process may still own fb0.
+// Only paint after it has stopped drawing. No preferences, PIN or user data
+// are loaded into this short-lived renderer.
+pub fn transition(target: &str, pid: u32) -> Result<()> {
+    let name = match target {
+        "gl_screen" if pid == 0 => "GL.iNet",
+        "mudi-slint" => "Mudi Slint",
+        _ => return Err("Unknown display".into()),
+    };
+    check::hardware()?;
+    let mut display = Display::new()?;
+    display.ui.set_switching(name.into());
+    let mut nav = Nav::new();
+    let mut screen = Screen::open(&mut nav)?;
+    let status = format!("/proc/{pid}/status");
+    let start = Instant::now();
+    let mut painted = false;
+    loop {
+        let elapsed = start.elapsed();
+        let previous = if pid > 0 {
+            fs::read_to_string(&status).ok()
+        } else {
+            None
+        };
+        let paused = previous.as_ref().is_some_and(|s| {
+            s.lines().any(|line| {
+                line.starts_with("State:") && line.split_whitespace().nth(1) == Some("T")
+            })
+        });
+        if !paused && previous.is_some() {
+            if painted || elapsed >= Duration::from_millis(150) {
+                break;
+            }
+            thread::sleep(Duration::from_millis(10));
+            continue;
+        }
+        // Stop animating when GL exits. Keep the notice legible even on
+        // firmware that accepts the stop request immediately.
+        if (painted && !paused && elapsed >= Duration::from_millis(300))
+            || elapsed >= Duration::from_secs(6)
+        {
+            break;
+        }
+        display
+            .ui
+            .set_phase((elapsed.as_millis() / 200 % 3) as f32 / 3.0);
+        screen.paint(&mut display)?;
+        if !painted {
+            screen.sleep(false, &nav)?;
+            // GL registers with ubus long before drawing its first frame.
+            // Leave the estimate visible and release fb0 immediately.
+            if target == "gl_screen" {
+                return Ok(());
+            }
+            painted = true;
+        }
+        thread::sleep(Duration::from_millis(50));
+    }
+    if !painted {
+        return Err("Display still busy".into());
+    }
+    Ok(())
+}
+
 #[derive(Default)]
 struct Flags {
     phone: AtomicBool,
@@ -202,10 +263,22 @@ pub fn run() -> Result<()> {
     }
     let mut screen = Screen::open(&mut nav)?;
     let (tx, rx) = mpsc::channel();
-    for (path, power) in [("/dev/input/event0", false), ("/dev/input/event1", true)] {
-        let f = File::open(path)?;
+    {
+        let touch = File::open("/dev/input/event0")?;
         let tx = tx.clone();
-        thread::spawn(move || read_events(f, power, tx));
+        thread::spawn(move || read_touch(touch, tx));
+    }
+    {
+        let mut input = buttons::open()?;
+        let tx = tx.clone();
+        thread::spawn(move || {
+            while let Ok(press) = buttons::next(&mut input) {
+                if press == Press::Tap && tx.send(Event::PowerTap).is_err() {
+                    return;
+                }
+            }
+            let _ = tx.send(Event::Lost);
+        });
     }
     let flags = Arc::new(Flags::default());
     {
@@ -220,7 +293,6 @@ pub fn run() -> Result<()> {
     };
     let mut view = layout(&mut nav, &data);
     let mut contact: Option<(Drag, Action)> = None;
-    let mut key = PowerKey::default();
     let mut last = Instant::now();
     let mut toast = None;
     let mut dirty = true;
@@ -286,7 +358,22 @@ pub fn run() -> Result<()> {
                 display.ui.set_notice(msg.into());
                 toast = Some(now + Duration::from_secs(3));
             }
-            Some(Event::Power(down)) => key.edge(down, now),
+            Some(Event::PowerTap) => {
+                last = now;
+                contact = None;
+                action = Action::None;
+                display.ui.set_pressed(-1);
+                if screen.asleep {
+                    data.clock = crate::model::local_time(router::now_secs(), "%H:%M");
+                    data.date = crate::model::local_time(router::now_secs(), "%A, %B %-d.");
+                    screen.sleep(false, &nav)?;
+                    flags.refresh.store(true, Ordering::Relaxed);
+                    display.ui.window().request_redraw();
+                    dirty = true;
+                } else {
+                    action = Action::Sleep;
+                }
+            }
             Some(Event::Touch(t)) if !screen.asleep => {
                 last = now;
                 match t {
@@ -320,25 +407,6 @@ pub fn run() -> Result<()> {
                 }
             }
             _ => (),
-        }
-        if let Some(held) = key.poll(now) {
-            last = now;
-            contact = None;
-            action = Action::None;
-            display.ui.set_pressed(-1);
-            if screen.asleep {
-                data.clock = crate::model::local_time(router::now_secs(), "%H:%M");
-                data.date = crate::model::local_time(router::now_secs(), "%A, %B %-d.");
-                screen.sleep(false, &nav)?;
-                flags.refresh.store(true, Ordering::Relaxed);
-                display.ui.window().request_redraw();
-                dirty = true;
-            } else if held && !matches!(nav.page, Page::Lock | Page::Pin) {
-                nav.go(Page::Power);
-                dirty = true;
-            } else {
-                action = Action::Sleep;
-            }
         }
         if !screen.asleep && last.elapsed() >= Duration::from_secs(nav.timeout) {
             action = Action::Sleep;
