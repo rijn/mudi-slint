@@ -36,7 +36,7 @@ After running `mudi-slint-mode enable`, **hold the power button for about 1.5 se
 | Switching to GL.iNet | Switching to Slint |
 | :---: | :---: |
 | ![Switching to the stock screen](docs/screens/switch-stock.png) | ![Switching to Slint](docs/screens/switch-slint.png) |
-| The estimate stays visible until the stock UI draws its first frame. | Moving dots show that Slint is waiting for the stock UI to exit. |
+| The “Loading…” message stays visible until the stock UI draws its first frame. | Moving dots show that Slint is waiting for the stock UI to exit. |
 
 On the test GL-E5800 with firmware 4.10.4, the notice appeared within about half a second of the selector starting. The stock screen took about 14 seconds to draw and the return to Slint took about six seconds. Timings vary by firmware and load.
 
@@ -68,6 +68,12 @@ Open **Home → Network** to see the uplinks on the left, Mudi 7 in the center a
 - Tap a source for [WAN](docs/screens/wired.png), [Wi-Fi](docs/screens/wireless.png) or [cellular](docs/screens/cellular.png) details. The Ethernet source appears only when the port is set to WAN. Tap [Mudi 7](docs/screens/router.png) for router details, Devices and Settings. Each service opens its own page.
 - Tap **Priority** or **Current** for the read-only Multi-WAN order and mode. The map keeps the full list's numbering, including USB links that appear only in the list and current uplink summary. Scroll below the map for the original Network information.
 
+### SIM registration
+
+Tap **Network → Cellular** to see the [registration status of both SIM slots](docs/screens/cellular.png). The header identifies the slot selected by the modem. Both slots can be registered at the same time, including when Wi-Fi is carrying internet traffic.
+
+Each read-only row shows the carrier when available and identifies eSIM profiles. Green means registered and blue means registering. A missing report shows `Unknown`. An empty slot shows `No SIM`. These states come from GL's cellular service. VoLTE registration is shown separately under Calls.
+
 ### Screen passcode
 
 Manage the four-digit screen PIN in **Display Management** in the GL.iNet admin panel. Slint reads the same `screen.get_config` response on startup, on tapping the [lock screen](docs/screens/lock.png) and when submitting the [PIN](docs/screens/passcode.png). A missing raw UCI switch can still mean the passcode is enabled on firmware 4.10.4. Slint accepts password-free entry only when GL explicitly reports the switch is off. It does not write a separate PIN or change the GL setting.
@@ -90,14 +96,14 @@ rustup target add aarch64-unknown-linux-musl
 (cd dist && shasum -a 256 -c *.sha256)
 ```
 
-The output is `dist/mudi-slint_0.2.7-1_aarch64_cortex-a53.ipk` and a checksum. The files are local build products. The package contains the ARM64 executable, display and button services, a watchdog, the screen selector and the third-party notices. The router does not need Python for either service. Router fonts are loaded in place from `/etc/gl_screen/language/ttf`.
+The output is `dist/mudi-slint_0.2.8-1_aarch64_cortex-a53.ipk` and a checksum. The files are local build products. The package contains the ARM64 executable, display and button services, a watchdog, the screen selector and the third-party notices. The router does not need Python for either service. Router fonts are loaded in place from `/etc/gl_screen/language/ttf`.
 
 ## Install and switch
 
 Tested on GL-E5800 firmware 4.10.4. Check the target first. Copy the IPK to the router's `/tmp` folder using your existing trusted SSH connection. Run these commands as root **on the router**.
 
 ```sh
-opkg install /tmp/mudi-slint_0.2.7-1_aarch64_cortex-a53.ipk
+opkg install /tmp/mudi-slint_0.2.8-1_aarch64_cortex-a53.ipk
 mudi-slint --check
 ```
 

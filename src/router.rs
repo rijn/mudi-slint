@@ -85,6 +85,9 @@ fn for_slot(items: &Value, slot: i64) -> &Value {
         .find(|s| number(&s["slot"]) == Some(slot))
         .unwrap_or(&Value::Null)
 }
+fn sim_slots(sims: &Value, airplane: Option<bool>) -> [SimSlot; 2] {
+    [1, 2].map(|slot| SimSlot::parse(for_slot(&sims["sims"], slot), airplane))
+}
 fn cell() -> Cell {
     let slot = slot();
     let mut c = Cell {
@@ -94,15 +97,10 @@ fn cell() -> Cell {
     c.airplane = lua("system", "get_airplane_mode", &json!({}))
         .ok()
         .and_then(|v| v["enable"].as_bool());
-    if !matches!(slot, 1 | 2) {
-        return c;
-    }
     let sims = ubus("cellular.sim", "status", json!({"bus":"cpu"}));
-    let s = for_slot(&sims["sims"], slot);
-    c.registered = number(&s["status"]) == Some(6);
-    c.carrier = string(&s["carrier"]);
-    if c.carrier.is_empty() {
-        c.carrier = string(&s["name"]);
+    c.sims = sim_slots(&sims, c.airplane);
+    if c.selected().is_none() {
+        return c;
     }
     let q = json!({"bus":"cpu","slot":slot});
     c.read_signal(&ubus("cellular.network", "cell_info", q.clone()));
@@ -862,6 +860,59 @@ pub fn unlock(pin: &str) -> Outcome<bool> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn sim_rows_are_keyed_by_slot_and_register_independently() {
+        use Registration::*;
+        let raw = json!({"sims":[
+            {"slot":"2", "status":"6", "type":1, "name":"Blue"},
+            {"slot":3, "status":5},
+            {"slot":1, "status":6, "type":0, "carrier":"North"}
+        ]});
+        let mut cell = Cell {
+            sims: sim_slots(&raw, Some(false)),
+            ..Cell::default()
+        };
+        assert_eq!(cell.carrier(), "");
+        assert!(cell.sims.iter().all(|s| s.registration == Registered));
+        assert!(!cell.sims[0].esim);
+        assert!(cell.sims[1].esim);
+        cell.slot = 1;
+        assert_eq!(cell.carrier(), "North");
+        cell.slot = 2;
+        assert_eq!(cell.carrier(), "Blue");
+        cell.sims = sim_slots(
+            &json!({"sims":[{"slot":1,"status":0,"carrier":"Stale"}]}),
+            None,
+        );
+        assert_eq!(cell.sims[0].registration, Absent);
+        assert_eq!(cell.sims[0].carrier, "");
+        assert_eq!(cell.sims[1].registration, Unknown);
+        assert_eq!(cell.carrier(), "");
+    }
+    #[test]
+    fn sim_registration_preserves_lock_and_missing_states() {
+        use Registration::*;
+        for (code, state) in [
+            (0, Absent),
+            (1, NotReady),
+            (2, Registering),
+            (3, PinLocked),
+            (4, PukLocked),
+            (5, Unregistered),
+            (6, Registered),
+            (9, Unknown),
+            (99, Unknown),
+        ] {
+            let raw = json!({"status":code});
+            assert_eq!(SimSlot::parse(&raw, None).registration, state);
+            let off = if matches!(code, 2 | 5 | 6) {
+                RadioOff
+            } else {
+                state
+            };
+            assert_eq!(SimSlot::parse(&raw, Some(true)).registration, off);
+        }
+    }
     #[test]
     fn stock_screen_pin_preserves_leading_zeroes_and_follows_changes() {
         let mut cfg = json!({"enable_passcode":true, "passcode":"0042"});

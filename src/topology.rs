@@ -165,7 +165,13 @@ impl Topology {
             _ if line.online == Some(true) && active => "Standby",
             _ if line.online == Some(true) => "Online",
             Wifi if !d.wifi.repeater.is_empty() => "Linked",
-            Mobile if d.cell.registered => "Ready",
+            Mobile
+                if d.cell
+                    .selected()
+                    .is_some_and(|s| s.registration == crate::model::Registration::Registered) =>
+            {
+                "Ready"
+            }
             Mobile if d.cell.slot == 0 => "No SIM",
             Wired if self.link == Some(true) => "Linked",
             _ => "Offline",
@@ -189,7 +195,7 @@ impl Topology {
         let mut parts = vec![kind.name().to_owned()];
         match kind {
             Uplink::Wifi => parts.push(d.wifi.repeater.clone()),
-            Uplink::Mobile => parts.extend([d.cell.carrier.clone(), d.cell.network.clone()]),
+            Uplink::Mobile => parts.extend([d.cell.carrier().to_owned(), d.cell.network.clone()]),
             Uplink::Wired if !self.gateway.is_empty() => parts.push(self.gateway.clone()),
             Uplink::Wired => {
                 if let Some(speed) = self.speed {

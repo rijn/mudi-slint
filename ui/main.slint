@@ -2,7 +2,7 @@
 import { Icon, Glyph } from "icons.slint";
 export { Glyph }
 
-export enum Kind { map-head, wire, source, hub, service, current, hero, tile, section, info, link, switcher, button, chart, note, entry, bar, radio, group, stat, segment, key, center, field, dial, pin-dot }
+export enum Kind { sim-slot, map-head, wire, source, hub, service, current, hero, tile, section, info, link, switcher, button, chart, note, entry, bar, radio, group, stat, segment, key, center, field, dial, pin-dot }
 export struct Tile {
     kind: Kind, px: int, py: int, wide: int, tall: int,
     title: string, sub: string, value: string,
@@ -155,8 +155,24 @@ component Card inherits Rectangle {
         }
     }
     if k == Kind.section : Label {
-        x: 6px; y: 7px; width: parent.width - 12px; height: 20px;
+        x: 6px; y: 7px; width: parent.width - (root.item.value == "" ? 12px : 101px); height: 20px;
         color: root.item.tint; text: root.item.title; font-weight: 600;
+    }
+    if k == Kind.section && root.item.value != "" : Label {
+        x: 130px; y: 7px; width: 88px; height: 20px; horizontal-alignment: right;
+        text: root.item.value; color: #78b9ff; font-size: 11px;
+    }
+    if k == Kind.sim-slot : Rectangle {
+        Icon { x: 8px; width: 18px; height: 18px; symbol: root.item.symbol;
+            colorize: root.item.active ? #78b9ff : #8c98ad; }
+        Label { x: 32px; y: root.item.sub == "" ? 11px : 3px; width: 93px; height: 22px;
+            font-size: 14px; font-weight: 600; text: root.item.title; }
+        if root.item.sub != "" : Label {
+            x: 32px; y: 23px; width: 93px; height: 17px; font-size: 12px;
+            color: #a6b5ca; text: root.item.sub; font-family: root.face;
+        }
+        Label { x: 126px; width: 90px; font-size: 12px; horizontal-alignment: right;
+            text: root.item.value; color: root.item.tint; }
     }
     if k == Kind.radio : Rectangle {
         x: 11px; width: 14px; height: 14px; border-radius: 7px; border-width: 1.5px;
@@ -358,7 +374,7 @@ export component Panel inherits Window {
         }
         if root.switching == "GL.iNet" : Label {
             y: 218px; width: 220px; height: 22px; horizontal-alignment: center;
-            text: "About 15 seconds"; color: #78b9ff; font-size: 14px;
+            text: "Loading…"; color: #78b9ff; font-size: 14px;
         }
         if root.switching == "Mudi Slint" : Rectangle {
             for i in 3 : Rectangle {

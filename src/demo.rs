@@ -17,9 +17,11 @@ pub fn data() -> Data {
             "rmnet_data0",
         ),
         cell: Cell {
-            registered: true,
+            sims: [
+                SimSlot { registration: Registration::Registered, esim: false, carrier: "Nimbus".into() },
+                SimSlot { registration: Registration::Unregistered, esim: true, carrier: "Coast".into() },
+            ],
             slot: 1,
-            carrier: "Nimbus".into(),
             network: "5G".into(),
             bands: "n78 + B3".into(),
             bars: 3,

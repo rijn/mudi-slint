@@ -617,3 +617,50 @@ fn topology_shows_restricted_forwarding_and_waiting_controller() {
         .collect();
     assert_eq!(status, ["Restricted", "Waiting"]);
 }
+
+#[test]
+fn cellular_shows_two_read_only_sim_states_above_the_fold() {
+    use crate::topology::Uplink;
+    let mut d = demo::data();
+    let mut n = Nav::new();
+    n.go(Page::Line(Uplink::Mobile));
+    for selected in [1, 2, 0] {
+        d.cell.slot = selected;
+        let view = layout(&mut n, &d);
+        let start = view
+            .tiles
+            .iter()
+            .position(|t| t.title == "SIM registration")
+            .unwrap();
+        let header = &view.tiles[start];
+        let rows = &view.tiles[start + 1..=start + 2];
+        assert_eq!(header.value.is_empty(), selected == 0);
+        assert_eq!(rows[0].title, "SIM 1");
+        assert_eq!(rows[1].title, "SIM 2 · eSIM");
+        assert_eq!(rows[0].value, "Registered");
+        assert_eq!(rows[1].value, "Not registered");
+        assert_eq!(rows[0].sub, "Nimbus");
+        assert_eq!(rows[1].sub, "Coast");
+        for (i, row) in rows.iter().enumerate() {
+            assert_eq!(row.kind, Kind::SimSlot);
+            assert_eq!(row.active, selected == i as i64 + 1);
+            assert!(row.py + row.tall + view.header <= 320);
+            assert_eq!(view.hit(&n, 100, row.py + view.header + 12).1, Action::None);
+        }
+        assert!(view.actions.contains(&Action::Ask(Change::Airplane(true))));
+    }
+    d.cell.sims[1].registration = Registration::Registered;
+    let view = layout(&mut n, &d);
+    assert_eq!(
+        view.tiles
+            .iter()
+            .filter(|r| r.value == "Registered")
+            .count(),
+        2
+    );
+    n.go(Page::Sim);
+    assert!(!layout(&mut n, &d)
+        .tiles
+        .iter()
+        .any(|t| t.kind == Kind::SimSlot));
+}

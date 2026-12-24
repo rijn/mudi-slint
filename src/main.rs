@@ -73,6 +73,7 @@ impl Display {
     }
 }
 fn preview(folder: &Path) -> Result<()> {
+    fs::create_dir_all(folder)?;
     let mut display = Display::new()?;
     for (file, target) in [("switch-slint", "Mudi Slint"), ("switch-stock", "GL.iNet")] {
         display.ui.set_switching(target.into());
@@ -81,7 +82,6 @@ fn preview(folder: &Path) -> Result<()> {
     }
     display.ui.set_switching("".into());
     let d = demo::data();
-    fs::create_dir_all(folder)?;
     let mut nav = Nav::new();
     for (name, page) in demo::screens(&d) {
         nav.go(screens::Page::Home);

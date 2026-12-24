@@ -666,10 +666,10 @@ fn home(l: &mut Layout, d: &Data, nav: &Nav) {
         _ if m.iface.starts_with("rmnet") || m.iface.starts_with("wwan") => (
             format!(
                 "{} · {}",
-                if c.carrier.is_empty() {
+                if c.carrier().is_empty() {
                     "Mobile"
                 } else {
-                    &c.carrier
+                    c.carrier()
                 },
                 c.network
             ),
@@ -949,7 +949,10 @@ fn line_detail(l: &mut Layout, d: &Data, kind: Uplink) {
         l.info("Interface", &line.device);
     }
     match kind {
-        Uplink::Mobile => cellular(l, d),
+        Uplink::Mobile => {
+            sim_registration(l, &d.cell);
+            cellular(l, d);
+        }
         Uplink::Wifi => wireless(l, d),
         Uplink::Wired => {
             l.info("Port", "eth0");
@@ -976,6 +979,41 @@ fn line_detail(l: &mut Layout, d: &Data, kind: Uplink) {
     }
 }
 
+fn sim_registration(l: &mut Layout, cell: &Cell) {
+    use Registration::*;
+    let selected = cell
+        .selected()
+        .map(|_| format!("SIM {} selected", cell.slot))
+        .unwrap_or_default();
+    l.row(
+        Tile {
+            value: selected.into(),
+            tint: color(MUTED),
+            ..tile(Kind::Section, "SIM registration", 25)
+        },
+        Action::None,
+    );
+    for (index, sim) in cell.sims.iter().enumerate() {
+        let slot = index as i64 + 1;
+        let label = format!("SIM {slot}{}", if sim.esim { " · eSIM" } else { "" });
+        l.row(
+            Tile {
+                symbol: Glyph::Sim,
+                active: slot == cell.slot,
+                value: sim.registration.label().into(),
+                sub: sim.carrier.as_str().into(),
+                tint: color(match sim.registration {
+                    Registered => LIVE,
+                    Registering => 0x64afff,
+                    PinLocked | PukLocked | Unregistered => AMBER,
+                    _ => MUTED,
+                }),
+                ..tile(Kind::SimSlot, &label, 44)
+            },
+            Action::None,
+        );
+    }
+}
 fn network(l: &mut Layout, d: &Data) {
     topology(l, d);
     cellular(l, d);
@@ -1006,7 +1044,7 @@ fn cellular(l: &mut Layout, d: &Data) {
             },
         );
     } else {
-        l.info("Carrier", &c.carrier);
+        l.info("Carrier", c.carrier());
         l.info("Network", &format!("{} · SIM {}", c.network, c.slot));
         l.info("Signal", &c.quality);
         if !c.bands.is_empty() {

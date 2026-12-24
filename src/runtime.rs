@@ -168,7 +168,7 @@ pub fn transition(target: &str, pid: u32) -> Result<()> {
         if !painted {
             screen.sleep(false, &nav)?;
             // GL registers with ubus long before drawing its first frame.
-            // Leave the estimate visible and release fb0 immediately.
+            // Leave the loading message visible and release fb0 immediately.
             if target == "gl_screen" {
                 return Ok(());
             }

@@ -21,11 +21,76 @@ pub struct Data {
     pub plugged: bool,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Registration {
+    #[default]
+    Unknown,
+    Absent,
+    NotReady,
+    Registering,
+    PinLocked,
+    PukLocked,
+    Unregistered,
+    Registered,
+    RadioOff,
+}
+impl Registration {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Unknown => "Unknown",
+            Self::Absent => "No SIM",
+            Self::NotReady => "Not ready",
+            Self::Registering => "Registering",
+            Self::PinLocked => "PIN locked",
+            Self::PukLocked => "PUK locked",
+            Self::Unregistered => "Not registered",
+            Self::Registered => "Registered",
+            Self::RadioOff => "Radio off",
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct SimSlot {
+    pub registration: Registration,
+    pub esim: bool,
+    pub carrier: String,
+}
+impl SimSlot {
+    // GL cellular.sim reports registration per slot. The selected data
+    // slot and the current Multi-WAN route are independent of this state.
+    pub fn parse(row: &Value, airplane: Option<bool>) -> Self {
+        use Registration::*;
+        let registration = match number(&row["status"]) {
+            Some(0) => Absent,
+            Some(1) => NotReady,
+            Some(3) => PinLocked,
+            Some(4) => PukLocked,
+            Some(2 | 5 | 6) if airplane == Some(true) => RadioOff,
+            Some(2) => Registering,
+            Some(5) => Unregistered,
+            Some(6) => Registered,
+            _ => Unknown,
+        };
+        let mut carrier = string(&row["carrier"]);
+        if carrier.is_empty() {
+            carrier = string(&row["name"]);
+        }
+        if matches!(registration, Absent | Unknown) {
+            carrier.clear();
+        }
+        Self {
+            registration,
+            esim: number(&row["type"]) == Some(1),
+            carrier,
+        }
+    }
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct Cell {
-    pub registered: bool,
+    pub sims: [SimSlot; 2],
     pub slot: i64,
-    pub carrier: String,
     pub network: String,
     pub bands: String,
     pub bars: i32,
@@ -45,6 +110,16 @@ pub fn list(v: &Value) -> &[Value] {
 }
 
 impl Cell {
+    pub fn selected(&self) -> Option<&SimSlot> {
+        match self.slot {
+            1 => Some(&self.sims[0]),
+            2 => Some(&self.sims[1]),
+            _ => None,
+        }
+    }
+    pub fn carrier(&self) -> &str {
+        self.selected().map_or("", |sim| &sim.carrier)
+    }
     pub fn read_signal(&mut self, raw: &Value) {
         let mut bands = vec![];
         let mut signal = list(&raw["signal"])

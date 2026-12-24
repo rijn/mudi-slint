@@ -37,6 +37,14 @@ pub fn check() -> Result<()> {
     println!("GL display passcode required={pin_required}");
     println!("SIM={} signal={} usage={} WAN={} Tailscale={} OpenClash installed={} VoLTE={} SMS={} clients={} DNS={}",
         d.cell.slot!=0,!d.cell.network.is_empty(),d.cell.usage.is_some(), !d.meter.iface.is_empty(),d.ts.running,d.oc.installed,!d.phone.state.is_empty(),d.phone.sms_ok,!d.usage.clients.is_empty(),!d.usage.dns.is_empty());
+    for (i, sim) in d.cell.sims.iter().enumerate() {
+        println!(
+            "SIM {} registration={} selected={}",
+            i + 1,
+            sim.registration.label(),
+            d.cell.slot == i as i64 + 1
+        );
+    }
     for line in &d.topology.lines {
         println!(
             "Uplink {}: {}",
