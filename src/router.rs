@@ -4,6 +4,7 @@ use serde_json::{json, Value};
 use std::{
     fs,
     io::Write,
+    os::unix::process::CommandExt,
     path::Path,
     process::{Command, Stdio},
     time::{Instant, SystemTime, UNIX_EPOCH},
@@ -412,6 +413,22 @@ pub fn apply(c: Change) -> Outcome<&'static str> {
             Ok("Message deleted")
         }
         Change::Join(_) => Err("Select a network first"),
+        Change::StockUi => {
+            // The selector stops this renderer. Give it its own process group
+            // and no pipes back to us so it can finish the handoff or roll back.
+            let status = Command::new("/usr/sbin/mudi-slint-mode")
+                .arg("stock")
+                .process_group(0)
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status()
+                .map_err(|_| "Screen selector unavailable")?;
+            if !status.success() {
+                return Err("Could not switch screens");
+            }
+            Ok("Stock UI active")
+        }
         Change::Reboot => {
             run(&["/sbin/reboot"], "", 10)?;
             Ok("Restarting")
@@ -559,7 +576,6 @@ pub fn collect(d: &mut Data, phone_page: bool) {
         .sum::<i64>()
         .max(0) as usize;
     d.firmware = file("/etc/glversion");
-    d.web_ru = uci("oui-httpd.main.lang") == "ru";
     if let Ok(rows) = modem_sms() {
         d.phone.sms_ok = true;
         d.phone.unread = rows.iter().filter(|m| m.unread).count();

@@ -87,7 +87,9 @@ fn preview(folder: &Path) -> Result<()> {
         nav.go(screens::Page::Home);
         match page {
             screens::Page::Notification => nav.go(screens::Page::Lock),
-            screens::Page::Power => nav.go(screens::Page::Settings),
+            screens::Page::Power | screens::Page::Confirm(model::Change::StockUi) => {
+                nav.go(screens::Page::Settings)
+            }
             _ => (),
         }
         nav.go(page);

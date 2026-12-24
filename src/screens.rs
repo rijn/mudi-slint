@@ -104,7 +104,6 @@ pub enum Action {
     Apply(Change),
     Range(usize),
     Today(bool),
-    Lang(u32),
     Cap(u32),
     Cycle(u32),
     Key(String),
@@ -122,7 +121,6 @@ pub struct Nav {
     pub timeout: u64,
     pub range: usize,
     pub today: bool,
-    pub lang: u32,
     pub cap: u32,
     pub cycle: u32,
     pub nets: Vec<Network>,
@@ -204,10 +202,6 @@ impl Nav {
                 self.cycle = n;
                 return Some(Action::Save);
             }
-            Action::Lang(n) => {
-                self.lang = n;
-                return Some(Action::Save);
-            }
             Action::Key(k) => match k.as_str() {
                 "erase" => {
                     self.field.pop();
@@ -246,7 +240,6 @@ pub struct Layout {
     size: i32,
     heading: String,
     locked: bool,
-    ru: bool,
 }
 fn color(rgb: u32) -> Color {
     Color::from_argb_encoded(0xff000000 | rgb)
@@ -589,14 +582,6 @@ impl Layout {
         ui.set_heading(self.heading.as_str().into());
         ui.set_clock(d.clock.as_str().into());
         ui.set_date(d.date.as_str().into());
-        ui.set_unlock_text(
-            if self.ru {
-                "Нажмите, чтобы открыть"
-            } else {
-                "Tap to open"
-            }
-            .into(),
-        );
         ui.set_locked(self.locked);
         ui.set_network(
             if d.cell.airplane == Some(true) {
@@ -1710,61 +1695,6 @@ fn inbox(l: &mut Layout, d: &Data) {
         }
     }
 }
-fn translate(s: &str) -> &str {
-    match s {
-        "Settings" => "Настройки",
-        "Language" => "Язык",
-        "As in web UI" => "Как в админке",
-        "About" => "О программе",
-        "Apps" => "Приложения",
-        "Power" => "Питание",
-        "Network" => "Сеть",
-        "Devices" => "Устройства",
-        "Carrier" => "Оператор",
-        "Cellular" => "Сотовая связь",
-        "Airplane mode" => "Авиарежим",
-        "Signal" => "Сигнал",
-        "Bands" => "Диапазоны",
-        "Speed" => "Скорость",
-        "Internet" => "Интернет",
-        "Interface" => "Интерфейс",
-        "Traffic" => "Трафик",
-        "Download" => "Загрузка",
-        "Upload" => "Отдача",
-        "Live" => "Сейчас",
-        "Today" => "Сегодня",
-        "Peak" => "Пик",
-        "Now" => "Сейчас",
-        "1 hour" => "1 час",
-        "24 hours" => "24 часа",
-        "Mobile data" => "Мобильные данные",
-        "Details" => "Подробности",
-        "Apps & services" => "Приложения",
-        "Connections" => "Соединения",
-        "Hosts" => "Хосты",
-        "Protocols" => "Протоколы",
-        "Temperature" => "Температура",
-        "Uptime" => "Время работы",
-        "Firmware" => "Прошивка",
-        "Wi-Fi networks" => "Сети Wi-Fi",
-        "Router" => "Роутер",
-        "Calls" => "Звонки",
-        "No messages" => "Нет сообщений",
-        "Message" => "Сообщение",
-        "Cancel" => "Отмена",
-        "Delete" => "Удалить",
-        "Power off" => "Выключить",
-        "Reboot" => "Перезагрузить",
-        "Search again" => "Искать снова",
-        "Disconnect" => "Отключиться",
-        "Internet over Wi-Fi" => "Интернет по Wi-Fi",
-        "Not installed" => "Не установлено",
-        "From" => "От",
-        "Date" => "Дата",
-        _ => s,
-    }
-}
-
 pub fn layout(nav: &mut Nav, d: &Data) -> Layout {
     use Action::{Ask, Go, None as Inert};
     use Page::*;
@@ -1788,7 +1718,6 @@ pub fn layout(nav: &mut Nav, d: &Data) -> Layout {
         y: 4,
         heading: page.title().into(),
         locked: *page == Lock,
-        ru: nav.lang == 2 || nav.lang == 0 && d.web_ru,
         ..Layout::default()
     };
     match page {
@@ -1831,24 +1760,13 @@ pub fn layout(nav: &mut Nav, d: &Data) -> Layout {
         }
         Settings => {
             l.option(Power.title(), "", "", Some(Glyph::Power), Go(Power));
-            l.section("Language");
-            l.radio(
-                "As in web UI",
-                if d.web_ru {
-                    "Русский"
-                } else {
-                    "English"
-                },
-                nav.lang == 0,
-                Action::Lang(0),
+            l.option(
+                "Switch to stock UI",
+                "",
+                "",
+                Some(Glyph::Home),
+                Ask(Change::StockUi),
             );
-            l.radio("English", "", nav.lang == 1, Action::Lang(1));
-            l.radio("Русский", "", nav.lang == 2, Action::Lang(2));
-            if l.ru {
-                l.note("Приложения сменят язык, как\nтолько ответят, через\nсекунду-две.");
-            } else {
-                l.note("Apps will switch languages when they next reply, in a few seconds.");
-            }
             l.section("About");
             l.info("Mudi Slint", env!("CARGO_PKG_VERSION"));
             l.info("Apps", "4");
@@ -2074,6 +1992,7 @@ pub fn layout(nav: &mut Nav, d: &Data) -> Layout {
             ),
             Confirm(c) => {
                 let (title, yes, danger) = match c {
+                    Change::StockUi => ("Switch to GL.iNet?", "Switch", false),
                     Change::PowerOff => ("Power off?", "Power off", true),
                     Change::Reboot => ("Reboot?", "Reboot", false),
                     Change::Delete(_) => ("Delete message?", "Delete", true),
@@ -2101,21 +2020,6 @@ pub fn layout(nav: &mut Nav, d: &Data) -> Layout {
                 true,
             ),
             _ => (),
-        }
-    }
-    if l.ru {
-        if !matches!(page, Message(_) | Device(_) | Service(_)) {
-            l.heading = translate(&l.heading).to_owned();
-        }
-        l.modal = translate(&l.modal).to_owned();
-        for t in l.tiles.iter_mut().chain(&mut l.overlay) {
-            // Only translate UI labels, never passwords, messages, SSIDs or peer names.
-            if !matches!(
-                t.kind,
-                Kind::Field | Kind::Entry | Kind::Bar | Kind::Note | Kind::Key | Kind::Source
-            ) {
-                t.title = translate(t.title.as_str()).into();
-            }
         }
     }
     l

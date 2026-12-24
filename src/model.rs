@@ -12,7 +12,6 @@ pub struct Data {
     pub date: String,
     pub firmware: String,
     pub power: PowerStatus,
-    pub web_ru: bool,
     pub ts: Tail,
     pub oc: Clash,
     pub phone: Phone,
@@ -537,6 +536,7 @@ pub enum Change {
     Select(String, String),
     Flush,
     Update,
+    StockUi,
     Reboot,
     PowerOff,
 }
@@ -567,6 +567,9 @@ impl Change {
             Self::Select(g, n) => format!("Switch proxy?\n{g}\n{n}"),
             Self::Flush => "Flush the DNS and fake-IP caches?".into(),
             Self::Update => "Refresh all subscriptions? OpenClash may restart.".into(),
+            Self::StockUi => {
+                "To return to Slint, hold the power button for 1.5 seconds and release.".into()
+            }
             Self::Reboot => "Restart this router? All devices will disconnect.".into(),
             Self::PowerOff => "Power off this router? All devices will disconnect.".into(),
         }

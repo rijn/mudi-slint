@@ -110,6 +110,20 @@ esac""")
         self.assertEqual(self.invoke("restore"), 0)
         self.assertEqual(self.current(), initial)
 
+    def test_stock_request_is_one_way_and_allows_button_return(self):
+        self.seed({"gl_screen.running", "gl_screen.enabled"})
+        self.assertNotEqual(self.invoke("stock"), 0)
+        self.assertEqual(self.invoke("enable"), 0)
+        state = self.base / "etc/mudi-slint.previous"
+        snapshot = state.read_bytes()
+        for _ in range(2):
+            self.assertEqual(self.invoke("stock"), 0)
+            self.assertEqual(self.current(), self.active("gl_screen"))
+        self.assertEqual((self.base / "previews").read_text().splitlines(), ["gl_screen"])
+        self.assertEqual(self.invoke("toggle"), 0)
+        self.assertEqual(self.current(), self.active("mudi-slint"))
+        self.assertEqual(state.read_bytes(), snapshot)
+
     def test_missing_transition_frame_is_nonfatal(self):
         self.seed({"gl_screen.running", "gl_screen.enabled", "fail-preview"})
         self.assertEqual(self.invoke("enable"), 0)
@@ -130,7 +144,7 @@ esac""")
         self.assertEqual(self.invoke("enable"), 0)
         bad = self.base / "fail-stock"
         bad.touch()
-        self.assertNotEqual(self.invoke("toggle"), 0)
+        self.assertNotEqual(self.invoke("stock"), 0)
         self.assertEqual(self.current(), self.active("mudi-slint"))
         bad.unlink()
         self.assertEqual(self.invoke("toggle"), 0)
@@ -148,6 +162,7 @@ esac""")
         with (self.base / "var/run/mudi-slint-mode.lock").open() as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
             self.assertNotEqual(self.invoke("toggle"), 0)
+            self.assertNotEqual(self.invoke("stock"), 0)
         self.assertEqual(self.current(), self.active("mudi-slint"))
         self.assertEqual(self.invoke("toggle"), 0)
         self.assertEqual(self.current(), self.active("gl_screen"))

@@ -245,7 +245,6 @@ pub fn run() -> Result<()> {
     let prefs: serde_json::Value =
         serde_json::from_str(&router::file("/etc/mudi-slint.json")).unwrap_or_default();
     nav.cap = prefs["cap"].as_u64().unwrap_or(0).min(200) as u32;
-    nav.lang = prefs["lang"].as_u64().unwrap_or(0).min(2) as u32;
     nav.cycle = prefs["cycle"].as_u64().unwrap_or(1).clamp(1, 28) as u32;
     nav.timeout = if router::uci("gl_screen.generic.ALWAYS_ON") == "1" {
         u64::MAX
@@ -467,7 +466,7 @@ pub fn run() -> Result<()> {
                     }
                 }
                 Some(Action::Save) => {
-                    let s = serde_json::json!({"lang":nav.lang,"cap":nav.cap,"cycle":nav.cycle});
+                    let s = serde_json::json!({"cap":nav.cap,"cycle":nav.cycle});
                     if fs::write("/etc/mudi-slint.json.new", s.to_string())
                         .and_then(|_| {
                             fs::rename("/etc/mudi-slint.json.new", "/etc/mudi-slint.json")

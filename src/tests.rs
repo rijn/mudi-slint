@@ -146,29 +146,51 @@ fn devices_returns_to_the_screen_that_opened_it() {
 #[test]
 fn settings_power_opens_the_menu_and_preserves_confirmation() {
     let d = demo::data();
-    for lang in [1, 2] {
-        let mut n = Nav::new();
-        n.lang = lang;
-        n.go(Page::Settings);
-        let settings = layout(&mut n, &d);
-        for p in [Page::Tail, Page::Clash, Page::Phone] {
-            assert!(!settings.actions.contains(&Action::Go(p)));
-        }
-        let action = settings.hit(&n, 110, 60).1;
-        assert_eq!(action, Action::Go(Page::Power));
-        assert!(n.handle(action).is_none());
-        let power = layout(&mut n, &d);
-        for (y, change) in [(124, Change::PowerOff), (172, Change::Reboot)] {
-            let choice = power.hit(&n, 120, y).1;
-            assert_eq!(choice, Action::Ask(change.clone()));
-            assert!(n.handle(choice).is_none());
-            assert_eq!(n.page, Page::Confirm(change));
-            n.handle(Action::Back);
-            assert_eq!(n.page, Page::Power);
-        }
-        n.handle(power.hit(&n, 120, 220).1);
-        assert_eq!(n.page, Page::Settings);
+    let mut n = Nav::new();
+    n.go(Page::Settings);
+    let settings = layout(&mut n, &d);
+    for p in [Page::Tail, Page::Clash, Page::Phone] {
+        assert!(!settings.actions.contains(&Action::Go(p)));
     }
+    let action = settings.hit(&n, 110, 60).1;
+    assert_eq!(action, Action::Go(Page::Power));
+    assert!(n.handle(action).is_none());
+    let power = layout(&mut n, &d);
+    for (y, change) in [(124, Change::PowerOff), (172, Change::Reboot)] {
+        let choice = power.hit(&n, 120, y).1;
+        assert_eq!(choice, Action::Ask(change.clone()));
+        assert!(n.handle(choice).is_none());
+        assert_eq!(n.page, Page::Confirm(change));
+        n.handle(Action::Back);
+        assert_eq!(n.page, Page::Power);
+    }
+    n.handle(power.hit(&n, 120, 220).1);
+    assert_eq!(n.page, Page::Settings);
+}
+
+#[test]
+fn settings_can_cancel_or_confirm_a_single_switch_to_stock() {
+    let d = demo::data();
+    let mut n = Nav::new();
+    n.go(Page::Settings);
+    let settings = layout(&mut n, &d);
+    assert_eq!(settings.limit, 0);
+    assert!(!settings.tiles.iter().any(|tile| tile.kind == Kind::Radio));
+    let switch = settings.hit(&n, 110, 96).1;
+    assert_eq!(switch, Action::Ask(Change::StockUi));
+    assert!(n.handle(switch.clone()).is_none());
+    assert_eq!(n.page, Page::Confirm(Change::StockUi));
+    let confirm = layout(&mut n, &d);
+    let cancel = confirm.hit(&n, 120, 232).1;
+    assert_eq!(cancel, Action::Back);
+    assert!(n.handle(cancel).is_none());
+    assert_eq!(n.page, Page::Settings);
+    let apply = confirm.hit(&n, 120, 185).1;
+    assert_eq!(apply, Action::Apply(Change::StockUi));
+    assert!(n.handle(apply.clone()).is_none());
+    assert!(n.handle(switch).is_none());
+    assert_eq!(n.handle(apply.clone()), Some(apply.clone()));
+    assert!(n.handle(apply).is_none());
 }
 
 #[test]
@@ -434,18 +456,12 @@ fn horizontal_drags_in_either_direction_are_inert() {
 }
 
 #[test]
-fn localized_notes_fit_and_user_data_is_never_translated() {
+fn wifi_layout_and_user_text_are_preserved() {
     let d = demo::data();
     let mut n = Nav::new();
-    n.lang = 2;
     n.go(Page::Wifi);
     let l = layout(&mut n, &d);
     assert_eq!(l.header + l.tiles[1].py, 106);
-    n.go(Page::Settings);
-    let l = layout(&mut n, &d);
-    let note = l.tiles.iter().find(|t| t.kind == Kind::Note).unwrap();
-    assert_eq!(note.title.lines().count(), 3);
-    assert_eq!(note.tall, 59);
     let mut msg = d.phone.records[0].clone();
     msg.item.who = "Settings".into();
     msg.item.body = "Network".into();

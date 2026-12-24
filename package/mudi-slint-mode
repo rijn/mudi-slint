@@ -1,5 +1,5 @@
 #!/bin/sh
-# Save the original display policy once. Button switches only change which
+# Save the original display policy once. Screen switches only change which
 # of the two displays owns the framebuffer and starts at the next boot.
 set -eu
 umask 077
@@ -158,12 +158,14 @@ handoff() {
         fi
     fi
 }
-toggle() {
+switch_display() {
     [ -s "$state" ] && [ ! -e "$trial" ] || { echo "Enable Slint first" >&2; exit 1; }
     if svc "$slint" running && ! svc "$stock" running; then
         from=$slint
         to=$stock
     elif svc "$stock" running && ! svc "$slint" running; then
+        # A delayed or repeated Settings request must never switch back.
+        if [ "$1" = stock ]; then return 0; fi
         from=$stock
         to=$slint
         /usr/bin/mudi-slint --check-display
@@ -179,7 +181,7 @@ toggle() {
 }
 case "${1:-}" in
     try|enable) activate "$1" ;;
-    toggle) toggle ;;
+    toggle|stock) switch_display "$1" ;;
     restore|recover) restore "$1" ;;
-    *) echo "Usage: mudi-slint-mode try | enable | toggle | restore" >&2; exit 2 ;;
+    *) echo "Usage: mudi-slint-mode try | enable | toggle | stock | restore" >&2; exit 2 ;;
 esac

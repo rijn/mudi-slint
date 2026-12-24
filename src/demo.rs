@@ -205,12 +205,7 @@ pub fn data() -> Data {
 }
 pub fn prepare(n: &mut crate::screens::Nav, name: &str) {
     n.cap = 50;
-    n.lang = if name == "settings-ru" { 2 } else { 0 };
-    n.offset = if name == "settings-about" {
-        i32::MAX
-    } else {
-        0
-    };
+    n.offset = 0;
     n.nets = [
         "Harbor Loft",
         "Bistro Lumen Guest",
@@ -257,8 +252,7 @@ pub fn screens(d: &Data) -> Vec<(&'static str, Page)> {
         ("protocols", Protocols),
         ("limits", Limits),
         ("settings", Settings),
-        ("settings-about", Settings),
-        ("settings-ru", Settings),
+        ("confirm-stock", Confirm(Change::StockUi)),
         ("sms", Sms),
         ("message", Message(d.phone.records[1].clone())),
         ("lock", Lock),

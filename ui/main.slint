@@ -289,7 +289,6 @@ export component Panel inherits Window {
     in property <string> clock;
     in property <string> date;
     in property <bool> locked;
-    in property <string> unlock-text;
     in property <string> modal;
     in property <string> explanation;
     in property <int> top;
@@ -351,7 +350,7 @@ export component Panel inherits Window {
         Label { y: 38px; height: 104px; width: 240px; text: root.clock; font-size: 76px; font-weight: 700; horizontal-alignment: center; }
         Label { y: 134px; height: 26px; width: 240px; text: root.date; font-size: 17px; horizontal-alignment: center; color: #8c98ad; }
         Label {
-            x: 130px - self.width/2; y: 284px; height: 24px; text: root.unlock-text; font-size: 14px; color: #8c98ad;
+            x: 130px - self.width/2; y: 284px; height: 24px; text: "Tap to open"; font-size: 14px; color: #8c98ad;
             Icon { x: -20px; width: 13px; height: 14px; symbol: lock; colorize: #8c98ad; }
         }
     }
