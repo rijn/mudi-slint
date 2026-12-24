@@ -24,6 +24,7 @@ enum Event {
     Power(bool),
     Lost,
     Data(Box<Data>),
+    Scan(std::result::Result<Vec<crate::model::Network>, &'static str>),
     Done(&'static str),
 }
 fn read_events(mut f: File, power: bool, tx: Sender<Event>) {
@@ -131,6 +132,12 @@ fn sample(tx: Sender<Event>, flags: Arc<Flags>) {
     let mut sample = router::Sampler::default();
     let mut next = Instant::now();
     let mut last = false;
+    // Only daily totals survive restarts. No addresses, hostnames or messages
+    // are persisted by the dashboard.
+    let daily = "/etc/mudi-slint-daily.json";
+    d.usage.daily = serde_json::from_str(&router::file(daily)).unwrap_or_default();
+    let mut checkpoint = Instant::now();
+    let mut sim_poll = Instant::now();
     loop {
         let phone = flags.phone.load(Ordering::Relaxed);
         let asleep = flags.asleep.load(Ordering::Relaxed);
@@ -141,10 +148,19 @@ fn sample(tx: Sender<Event>, flags: Arc<Flags>) {
             router::collect(&mut d, phone);
             next = Instant::now() + Duration::from_secs(5);
         }
-        last = phone;
-        if !asleep {
-            sample.update(&mut d);
+        if asleep && sim_poll.elapsed() >= Duration::from_secs(60) {
+            router::sample_sim(&mut d);
+            sim_poll = now;
         }
+        if checkpoint.elapsed() >= Duration::from_secs(3600) {
+            if let Ok(bytes) = serde_json::to_vec(&d.usage.daily) {
+                let tmp = format!("{daily}.new");
+                let _ = fs::write(&tmp, bytes).and_then(|_| fs::rename(&tmp, daily));
+            }
+            checkpoint = now;
+        }
+        last = phone;
+        sample.update(&mut d);
         router::calls(&mut d.phone);
         if !asleep && tx.send(Event::Data(Box::new(d.clone()))).is_err() {
             return;
@@ -157,9 +173,7 @@ fn sample(tx: Sender<Event>, flags: Arc<Flags>) {
     }
 }
 fn update_flags(flags: &Flags, nav: &Nav, screen: &Screen) {
-    flags
-        .phone
-        .store(nav.page == Page::Phone, Ordering::Relaxed);
+    flags.phone.store(nav.page == Page::Sms, Ordering::Relaxed);
     flags.asleep.store(screen.asleep, Ordering::Relaxed);
 }
 
@@ -167,6 +181,25 @@ pub fn run() -> Result<()> {
     check::hardware()?;
     let mut display = Display::new()?;
     let mut nav = Nav::new();
+    let prefs: serde_json::Value =
+        serde_json::from_str(&router::file("/etc/mudi-slint.json")).unwrap_or_default();
+    nav.cap = prefs["cap"].as_u64().unwrap_or(0).min(200) as u32;
+    nav.lang = prefs["lang"].as_u64().unwrap_or(0).min(2) as u32;
+    nav.cycle = prefs["cycle"].as_u64().unwrap_or(1).clamp(1, 28) as u32;
+    nav.timeout = if router::uci("gl_screen.generic.ALWAYS_ON") == "1" {
+        u64::MAX
+    } else {
+        router::uci("gl_screen.generic.AUTO_LOCK_TIME")
+            .parse::<u64>()
+            .ok()
+            .filter(|v| *v > 0)
+            .unwrap_or(60)
+    };
+    let mut attempts = 0u32;
+    let mut blocked = Instant::now();
+    if router::lock_len().unwrap_or(1) > 0 {
+        nav.go(Page::Lock);
+    }
     let mut screen = Screen::open(&mut nav)?;
     let (tx, rx) = mpsc::channel();
     for (path, power) in [("/dev/input/event0", false), ("/dev/input/event1", true)] {
@@ -181,7 +214,8 @@ pub fn run() -> Result<()> {
         thread::spawn(move || sample(tx, flags));
     }
     let mut data = Data {
-        clock: "--:--".into(),
+        clock: crate::model::local_time(router::now_secs(), "%H:%M"),
+        date: crate::model::local_time(router::now_secs(), "%A, %B %-d."),
         ..Data::default()
     };
     let mut view = layout(&mut nav, &data);
@@ -216,7 +250,26 @@ pub fn run() -> Result<()> {
         }
         match event {
             Some(Event::Lost) => return Err("Input device disconnected".into()),
+            Some(Event::Scan(result)) => {
+                nav.scanning = false;
+                match result {
+                    Ok(list) => nav.nets = list,
+                    Err(msg) => {
+                        display.ui.set_notice(msg.into());
+                        toast = Some(now + Duration::from_secs(3));
+                    }
+                }
+                dirty = true;
+            }
             Some(Event::Data(d)) => {
+                if !data.firmware.is_empty()
+                    && d.phone.missed.first() != data.phone.missed.first()
+                    && !d.phone.missed.is_empty()
+                    && nav.page == Page::Home
+                    && contact.is_none()
+                {
+                    nav.go(Page::Notification);
+                }
                 data = *d;
                 dirty = true;
             }
@@ -267,12 +320,13 @@ pub fn run() -> Result<()> {
             action = Action::None;
             display.ui.set_pressed(-1);
             if screen.asleep {
+                data.clock = crate::model::local_time(router::now_secs(), "%H:%M");
+                data.date = crate::model::local_time(router::now_secs(), "%A, %B %-d.");
                 screen.sleep(false, &nav)?;
                 flags.refresh.store(true, Ordering::Relaxed);
                 display.ui.window().request_redraw();
                 dirty = true;
-            } else if held {
-                nav.go(Page::Home);
+            } else if held && !matches!(nav.page, Page::Lock | Page::Pin) {
                 nav.go(Page::Power);
                 dirty = true;
             } else {
@@ -286,18 +340,82 @@ pub fn run() -> Result<()> {
             dirty = true;
             match nav.handle(action) {
                 Some(Action::Sleep) => {
-                    screen.sleep(true, &nav)?;
                     contact = None;
-                    nav.go(Page::Home);
+                    nav.go(Page::Lock);
+                    display.ui.set_notice("".into());
+                    view = layout(&mut nav, &data);
+                    view.paint(&display.ui, &nav, &data);
+                    screen.paint(&mut display)?;
+                    screen.sleep(true, &nav)?;
                     display.ui.set_pressed(-1);
                 }
-                Some(Action::Bright(pct)) => screen.backlight(pct)?,
+                Some(Action::Unlock) => {
+                    if now < blocked {
+                        display.ui.set_notice("Try again later".into());
+                        toast = Some(now + Duration::from_secs(2));
+                        nav.field.clear();
+                    } else if nav.page == Page::Pin {
+                        if router::unlock(&nav.field) {
+                            attempts = 0;
+                            nav.go(Page::Home);
+                        } else {
+                            nav.field.clear();
+                            attempts += 1;
+                            if attempts >= 5 {
+                                blocked = now + Duration::from_secs(30);
+                            }
+                            display.ui.set_notice("Wrong passcode".into());
+                            toast = Some(now + Duration::from_secs(1));
+                        }
+                    } else if nav.page == Page::Lock {
+                        match router::lock_len() {
+                            Ok(0) => nav.go(Page::Home),
+                            Ok(len) => {
+                                nav.pin_len = len;
+                                nav.go(Page::Pin);
+                            }
+                            Err(msg) => {
+                                display.ui.set_notice(msg.into());
+                                toast = Some(now + Duration::from_secs(2));
+                            }
+                        }
+                    }
+                }
+                Some(Action::Save) => {
+                    let s = serde_json::json!({"lang":nav.lang,"cap":nav.cap,"cycle":nav.cycle});
+                    if fs::write("/etc/mudi-slint.json.new", s.to_string())
+                        .and_then(|_| {
+                            fs::rename("/etc/mudi-slint.json.new", "/etc/mudi-slint.json")
+                        })
+                        .is_err()
+                    {
+                        display.ui.set_notice("Settings not saved".into());
+                        toast = Some(now + Duration::from_secs(2));
+                    }
+                }
+                Some(Action::Scan) => {
+                    let tx = tx.clone();
+                    thread::spawn(move || {
+                        let _ = tx.send(Event::Scan(router::scan()));
+                    });
+                }
                 Some(Action::Apply(c)) => {
                     let tx = tx.clone();
                     display.ui.set_notice("Applying change…".into());
                     toast = None;
+                    let mut key = String::new();
+                    if matches!(c, crate::model::Change::Join(_))
+                        && matches!(nav.page, Page::Keyboard(_))
+                    {
+                        key = std::mem::take(&mut nav.field);
+                        nav.back();
+                    }
                     thread::spawn(move || {
-                        let result = router::apply(c).unwrap_or_else(|e| e);
+                        let result = match c {
+                            crate::model::Change::Join(ssid) => router::join(ssid, key),
+                            other => router::apply(other),
+                        }
+                        .unwrap_or_else(|e| e);
                         let _ = tx.send(Event::Done(result));
                     });
                 }

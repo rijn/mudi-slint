@@ -33,41 +33,29 @@ pub fn check() -> Result<()> {
     sampler.update(&mut d);
     let mut nav = Nav::new();
     println!("GL-E5800 240x320 RGB565 + touch + power button OK");
-    println!(
-        "SIM={} carrier={} signal={} usage={} APs={} repeater={} WAN={} CPU={} temperature={}",
-        d.cell.slot != 0,
-        !d.cell.carrier.is_empty(),
-        !d.cell.network.is_empty(),
-        d.cell.usage.is_some(),
-        d.wifi.radio.iter().flatten().count(),
-        !d.wifi.repeater.is_empty(),
-        !d.meter.iface.is_empty(),
-        d.meter.cpu.is_some(),
-        d.meter.temp.is_some()
-    );
-    println!(
-        "Tailscale running={} config={} OpenClash installed={} VoLTE state={} SMS reader={}",
-        d.ts.running,
-        d.ts.advertise.is_some(),
-        d.oc.installed,
-        !d.phone.state.is_empty(),
-        d.phone.sms_ok
-    );
-    println!(
-        "Airplane setting={} roaming setting={} WireGuard policy={}",
-        d.cell.airplane.is_some(),
-        d.cell.roaming.is_some(),
-        !d.wg.rule.is_empty()
-    );
+    println!("SIM={} signal={} usage={} WAN={} Tailscale={} OpenClash installed={} VoLTE={} SMS={} clients={} DNS={}",
+        d.cell.slot!=0,!d.cell.network.is_empty(),d.cell.usage.is_some(), !d.meter.iface.is_empty(),d.ts.running,d.oc.installed,!d.phone.state.is_empty(),d.phone.sms_ok,!d.usage.clients.is_empty(),!d.usage.dns.is_empty());
     let mut elapsed = vec![];
     for _ in 0..3 {
-        for p in screens::SHORTCUTS.into_iter().chain([
-            Page::Pages,
-            Page::Wifi,
+        for p in [
+            Page::Home,
+            Page::Sim,
+            Page::Monitor,
+            Page::Devices,
+            Page::Services,
+            Page::Hosts,
+            Page::Connections,
+            Page::Mobile,
             Page::Settings,
+            Page::Wifi,
+            Page::Tail,
+            Page::Clash,
+            Page::Phone,
+            Page::Sms,
+            Page::Lock,
             Page::Power,
-            Page::Exits,
-        ]) {
+        ] {
+            nav.go(Page::Home);
             nav.go(p);
             let start = Instant::now();
             screens::layout(&mut nav, &d).paint(&display.ui, &nav, &d);

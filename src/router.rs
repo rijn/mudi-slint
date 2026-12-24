@@ -45,10 +45,10 @@ fn read(args: &[&str]) -> String {
 fn parse(s: &str) -> Value {
     serde_json::from_str(s).unwrap_or_default()
 }
-fn uci(k: &str) -> String {
+pub(crate) fn uci(k: &str) -> String {
     read(&["uci", "-q", "get", k])
 }
-fn ubus(obj: &str, method: &str, params: Value) -> Value {
+pub(crate) fn ubus(obj: &str, method: &str, params: Value) -> Value {
     parse(&read(&["ubus", "call", obj, method, &params.to_string()]))
 }
 fn rpc_ok(v: &Value) -> bool {
@@ -97,9 +97,6 @@ fn cell() -> Cell {
     if !matches!(slot, 1 | 2) {
         return c;
     }
-    if let Some(id) = sim_id(slot) {
-        c.roaming = ubus("cellular.sim", "get_config", json!({"iccid":id}))["roaming"].as_bool();
-    }
     let sims = ubus("cellular.sim", "status", json!({"bus":"cpu"}));
     let s = for_slot(&sims["sims"], slot);
     c.carrier = string(&s["carrier"]);
@@ -111,24 +108,26 @@ fn cell() -> Cell {
     let net = ubus("cellular.network", "status", q);
     c.usage =
         number(&for_slot(&net["networks"], slot)["traffic_total"]).and_then(|n| n.try_into().ok());
-    c.data = ubus("network.interface.modem_cpu", "status", json!({}))["up"].as_bool();
+    let raw = ubus("cellular.collect", "get_traffic", json!({"bus":"cpu"}));
+    let totals = list(&raw["traffic"])
+        .iter()
+        .filter(|v| number(&v["slot"]) == Some(slot))
+        .filter_map(|v| number(&v["traffic_total"]).and_then(|n| u64::try_from(n).ok()))
+        .collect::<Vec<_>>();
+    if !totals.is_empty() {
+        c.usage = Some(totals.iter().sum());
+    }
     c
 }
 fn wifi() -> Wifi {
-    let mut w = Wifi::default();
     let v = ubus("repeater", "status", json!({}));
-    if v["state_s"] == "connected" {
-        w.repeater = string(&v["ssid"]);
-        w.ip = string(&v["ipv4"]["ip"]);
+    Wifi {
+        repeater: if v["state_s"] == "connected" {
+            string(&v["ssid"])
+        } else {
+            String::new()
+        },
     }
-    for (i, (iface, _)) in BANDS.iter().enumerate() {
-        w.radio[i] = match uci(&format!("wireless.{iface}.disabled")).as_str() {
-            "1" => Some(false),
-            "0" => Some(true),
-            _ => None,
-        };
-    }
-    w
 }
 fn tail() -> Tail {
     let mut t = Tail::parse(&parse(&read(&["tailscale", "status", "--json"])));
@@ -285,6 +284,20 @@ fn clash() -> Clash {
             o.groups = api.groups().unwrap_or_default();
             if let Ok(v) = api.api("GET", "/connections", None) {
                 o.totals = v["downloadTotal"].as_u64().zip(v["uploadTotal"].as_u64());
+                // Use only names already resolved for the matching local connection.
+                for connection in list(&v["connections"]).iter().take(2048) {
+                    let m = &connection["metadata"];
+                    let host = string(&m["host"]);
+                    if host.is_empty() || host.len() > 253 {
+                        continue;
+                    }
+                    let key = (
+                        string(&m["sourceIP"]),
+                        string(&m["destinationIP"]),
+                        number(&m["sourcePort"]).unwrap_or_default().to_string(),
+                    );
+                    o.hostnames.insert(key, host);
+                }
             }
         }
     }
@@ -376,145 +389,29 @@ fn modem(method: &str, args: Value) -> Outcome<Value> {
     }
     Ok(v)
 }
-fn sim_id(slot: i64) -> Option<String> {
-    let data = ubus("cellular.sim", "info", json!({"bus":"cpu"}));
-    let id = string(&for_slot(&data["sims"], slot)["iccid"]);
-    (!id.is_empty() && id.bytes().all(|b| b.is_ascii_digit() || b == b'F')).then_some(id)
-}
-fn wg() -> Wireguard {
-    let v = parse(&run(&["lua", "-"], include_str!("peers.lua"), 4).unwrap_or_default());
-    let policy = &v["policy"];
-    let mut w = Wireguard {
-        rule: string(&policy["id"]),
-        ..Wireguard::default()
-    };
-    for p in list(&v["peers"]) {
-        let id = string(&p["id"]);
-        if !id.is_empty() && id.bytes().all(|c| c.is_ascii_digit()) {
-            w.peers.push((id, string(&p["name"])));
-        }
-    }
-    if policy["enabled"] == true {
-        w.selected = string(&policy["current"]);
-        if let Some(via) = policy["via"].as_str() {
-            w.online = ubus(&format!("network.interface.{via}"), "status", json!({}))["up"] == true;
-        }
-    }
-    w
-}
-fn set_wg(peer: &str) -> Outcome<&'static str> {
-    let w = wg();
-    if w.rule.is_empty()
-        || !w
-            .rule
-            .bytes()
-            .all(|c| c.is_ascii_alphanumeric() || c == b'_')
-        || uci(&format!("route_policy.{}.via_type", w.rule)) != "wireguard"
-    {
-        return Err("Check VPN policy in web UI");
-    }
-    if !run(&["uci", "changes", "route_policy"], "", 4)?.is_empty() {
-        return Err("Save pending policies first");
-    }
-    let mut params = vec![("enabled", if peer.is_empty() { "0" } else { "1" })];
-    let group;
-    if !peer.is_empty() {
-        if !w.peers.iter().any(|(id, _)| id == peer) {
-            return Err("Peer unavailable");
-        }
-        group = uci(&format!("wireguard.peer_{peer}.group_id"));
-        if group.is_empty() || !group.bytes().all(|c| c.is_ascii_digit()) {
-            return Err("Invalid peer group");
-        }
-        params.extend([("group_id", group.as_str()), ("peer_id", peer)]);
-    }
-    for (key, val) in params {
-        run(
-            &[
-                "uci",
-                "set",
-                &format!("route_policy.{}.{key}={val}", w.rule),
-            ],
-            "",
-            4,
-        )?;
-    }
-    run(&["uci", "commit", "route_policy"], "", 5)?;
-    run(&["/etc/init.d/vpn-client", "restart"], "", 45)?;
-    Ok("VPN policy applied")
-}
-
 pub fn apply(c: Change) -> Outcome<&'static str> {
     match c {
         Change::Advertise(_) | Change::UseExit(_) => set_tail(&c),
-        Change::Radio(i, on) => {
-            let iface = BANDS.get(i).ok_or("Unknown radio")?.0;
-            if uci(&format!("wireless.{iface}")) != "wifi-iface" {
-                return Err("Unknown access point");
-            }
-            lua(
-                "wifi",
-                "set_config",
-                &json!({"init":true,"iface_name":iface,"enabled":on}),
-            )?;
-            Ok("Wi-Fi change requested")
-        }
         Change::Airplane(on) => {
             lua("system", "set_airplane_mode", &json!({"enable":on}))?;
             Ok("Airplane mode requested")
         }
-        Change::Vpn(id, _) => set_wg(&id),
-        Change::Roam(sim, on) => {
-            if slot() != sim {
-                return Err("SIM changed. Try again.");
-            }
-            let id = sim_id(sim).ok_or("SIM unavailable")?;
-            let args = json!({"bus":"cpu","slot":sim,"iccid":id});
-            let mut cfg = modem("get_sim_config", args.clone())?;
-            if !cfg["roaming"].is_boolean() {
-                return Err("Incomplete SIM settings");
-            }
-            for key in ["bus", "slot", "iccid"] {
-                cfg[key] = args[key].clone();
-            }
-            cfg["roaming"] = json!(on);
-            if sim_id(sim).as_ref() != Some(&id) {
-                return Err("SIM changed. Try again.");
-            }
-            modem("set_sim_config", cfg)?;
-            if ubus("network.interface.modem_cpu", "status", json!({}))["up"] == true {
-                modem("set_connect", json!({"bus":"cpu","slot":sim}))?;
-            }
-            Ok("Roaming setting requested")
+        Change::Disconnect => {
+            gl("repeater", "disconnect", json!({}))?;
+            Ok("Disconnected")
         }
-        Change::Data(sim, on) => {
-            if slot() != sim {
-                return Err("SIM changed. Try again.");
-            }
-            modem(
-                if on { "set_connect" } else { "disconnect" },
-                json!({"bus":"cpu","slot":sim}),
-            )?;
-            Ok("Data change requested")
+        Change::ReadAll => {
+            modem("set_sms", json!({"bus":"cpu","status":6}))?;
+            Ok("Messages marked as read")
         }
-        Change::Sim(n) if matches!(n, 1 | 2) => {
-            let body = json!({"bus":"cpu","slot_priority":[n,3-n]});
-            let v = run(
-                &[
-                    "ubus",
-                    "call",
-                    "cellular.modem",
-                    "set_slot_priority_config",
-                    &body.to_string(),
-                ],
-                "",
-                15,
-            )?;
-            if !v.is_empty() && !rpc_ok(&parse(&v)) {
-                return Err("Check SIM settings");
+        Change::Delete(msg) => {
+            if msg.id.is_empty() || !modem_sms()?.contains(&msg) {
+                return Err("Inbox changed. Open it again.");
             }
-            Ok("SIM priority requested")
+            modem("remove_sms", json!({"bus":"cpu","scope":10,"name":msg.id}))?;
+            Ok("Message deleted")
         }
+        Change::Join(_) => Err("Select a network first"),
         Change::Reboot => {
             run(&["/sbin/reboot"], "", 10)?;
             Ok("Restarting")
@@ -571,7 +468,7 @@ fn spool(bytes: &[u8]) -> Option<Entry> {
 }
 fn messages(phone: &mut Phone) {
     let inbox = parse(&read(&["/usr/sbin/mudi-volte", "sms", "--json"]));
-    phone.sms_ok = inbox.is_array();
+    phone.sms_ok |= inbox.is_array();
     let mut items: Vec<Entry> = list(&inbox)
         .iter()
         .filter_map(|v| Entry::parse(v, true))
@@ -612,20 +509,64 @@ pub fn calls(phone: &mut Phone) {
         .take(100)
         .collect();
 }
+pub fn sample_sim(d: &mut Data) {
+    let which = slot();
+    if which != d.cell.slot {
+        d.cell.slot = which;
+        d.cell.usage = None;
+    }
+    let raw = ubus("cellular.collect", "get_traffic", json!({"bus":"cpu"}));
+    let mut vals = list(&raw["traffic"])
+        .iter()
+        .filter(|v| number(&v["slot"]) == Some(which))
+        .filter_map(|v| number(&v["traffic_total"]).and_then(|n| u64::try_from(n).ok()))
+        .peekable();
+    if vals.peek().is_some() {
+        d.cell.usage = Some(vals.sum());
+    }
+}
 pub fn collect(d: &mut Data, phone_page: bool) {
     d.cell = cell();
     d.wifi = wifi();
-    d.wg = wg();
+    let counts = ubus("gl-clients", "status", json!({}));
+    d.clients = ["wireless_total", "cable_total", "usbeth_total"]
+        .iter()
+        .filter_map(|k| number(&counts[*k]))
+        .sum::<i64>()
+        .max(0) as usize;
+    d.firmware = file("/etc/glversion");
+    d.web_ru = uci("oui-httpd.main.lang") == "ru";
+    d.charging = false;
+    if let Ok(rows) = modem_sms() {
+        d.phone.sms_ok = true;
+        d.phone.unread = rows.iter().filter(|m| m.unread).count();
+        d.phone.records = rows;
+    }
     d.ts = tail();
     d.oc = clash();
     if phone_page {
         messages(&mut d.phone);
+        for e in &d.phone.sms {
+            if !d.phone.records.iter().any(|s| {
+                s.item.who.trim_start_matches('+') == e.who.trim_start_matches('+')
+                    && s.item.body.trim() == e.body.trim()
+            }) {
+                d.phone.records.push(Sms {
+                    item: e.clone(),
+                    ..Sms::default()
+                });
+            }
+        }
+        d.phone
+            .records
+            .sort_by_key(|m| std::cmp::Reverse(m.item.stamp));
     }
     d.battery = None;
     d.plugged = false;
     if let Ok(entries) = fs::read_dir("/sys/class/power_supply") {
         for f in entries.flatten() {
             let get = |k: &str| file(&format!("{}/{k}", f.path().display()));
+            d.charging |= get("status") == "Charging";
             match get("type").as_str() {
                 "Battery" if get("present") != "0" => {
                     d.battery = get("capacity").parse::<i32>().ok().map(|v| v.clamp(0, 100))
@@ -640,6 +581,7 @@ pub fn collect(d: &mut Data, phone_page: bool) {
 pub struct Sampler {
     cpu: Option<(u64, u64)>,
     net: Option<(Instant, u64, u64)>,
+    stats: crate::traffic::Collector,
 }
 fn numbers(line: &str) -> Vec<u64> {
     line.split_whitespace()
@@ -669,6 +611,8 @@ impl Sampler {
                 .as_secs() as i64,
             "%H:%M",
         );
+        d.date = local_time(now_secs(), "%A, %B %-d.");
+
         let m = &mut d.meter;
         let stat = numbers(file("/proc/stat").lines().next().unwrap_or_default());
         if stat.len() >= 5 {
@@ -716,9 +660,11 @@ impl Sampler {
                 .parse::<u64>()
                 .ok()
         };
+        let mut increment = (0, 0);
         if let Some((rx, tx)) = counter("rx").zip(counter("tx")) {
             let now = Instant::now();
             if let Some((then, a, b)) = self.net.replace((now, rx, tx)) {
+                increment = (rx.saturating_sub(a), tx.saturating_sub(b));
                 let dt = now.duration_since(then).as_secs_f64().max(0.01);
                 m.record(
                     (rx.saturating_sub(a) as f64 / dt) as u64,
@@ -726,7 +672,167 @@ impl Sampler {
                 );
             }
         }
+        self.stats.tick(d, increment);
     }
+}
+
+pub fn now_secs() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs() as i64
+}
+fn gl(module: &str, method: &str, args: Value) -> Outcome<Value> {
+    let q = json!({"jsonrpc":"2.0","id":1,"method":"call","params":["",module,method,args]});
+    let raw = run(
+        &[
+            "curl",
+            "-q",
+            "--noproxy",
+            "*",
+            "-fsS",
+            "-m",
+            "32",
+            "-H",
+            "glinet: 1",
+            "-H",
+            "Content-Type: application/json",
+            "--data-binary",
+            "@-",
+            "http://127.0.0.1/rpc",
+        ],
+        &q.to_string(),
+        35,
+    )?;
+    let mut v = parse(&raw);
+    if !v["error"].is_null()
+        || v["result"].is_null()
+        || number(&v["result"]["err_code"]).is_some_and(|n| n != 0)
+    {
+        return Err("Firmware rejected request");
+    }
+    Ok(v["result"].take())
+}
+pub fn scan() -> Outcome<Vec<Network>> {
+    let v = gl("repeater", "scan", json!({"refresh":true}))?;
+    let mut nets = Vec::<Network>::new();
+    let mut rows = list(&v["res"]).to_vec();
+    rows.sort_by_key(|v| std::cmp::Reverse(number(&v["signal"])));
+    for n in &rows {
+        let ssid = string(&n["ssid"]);
+        if ssid.is_empty() {
+            continue;
+        }
+        let band = match n["band"].as_str() {
+            Some("2g") => "2.4",
+            Some("5g") => "5",
+            Some("6g") => "6",
+            _ => "?",
+        };
+        let description = string(&n["encryption"]["description"]).to_uppercase();
+        let enterprise = description.contains("EAP")
+            || description.contains("802.1X")
+            || description.contains("ENTERPRISE");
+        let encrypted = n["encryption"]["enabled"] == true;
+        if let Some(row) = nets
+            .iter_mut()
+            .find(|p| p.ssid == ssid && p.encrypted == encrypted && p.enterprise == enterprise)
+        {
+            if !row.band.contains(band) {
+                row.band.push_str(" + ");
+                row.band.push_str(band);
+            }
+        } else {
+            nets.push(Network {
+                ssid,
+                band: band.into(),
+                saved: n["saved"] == true,
+                encrypted,
+                enterprise,
+            });
+        }
+    }
+    Ok(nets)
+}
+pub fn join(ssid: String, key: String) -> Outcome<&'static str> {
+    let mut body = json!({"ssid":ssid,"remember":true});
+    if !key.is_empty() {
+        body["key"] = Value::String(key);
+    }
+    gl("repeater", "connect", body)?;
+    Ok("Connection requested")
+}
+fn modem_sms() -> Outcome<Vec<Sms>> {
+    let result = modem("get_sms_list", json!({"bus":"cpu"}))?;
+    let mut out = vec![];
+    for m in list(&result["list"]) {
+        let date = string(&m["date"]);
+        let stamp = chrono::NaiveDateTime::parse_from_str(&date, "%y-%m-%d %H:%M:%S")
+            .or_else(|_| chrono::NaiveDateTime::parse_from_str(&date, "%Y-%m-%d %H:%M:%S"))
+            .map(local_stamp)
+            .unwrap_or_default();
+        let status = number(&m["status"]).unwrap_or(1);
+        let who = string(&m["phone_number"]);
+        out.push(Sms {
+            item: Entry {
+                stamp,
+                who: if who.is_empty() { "Hidden".into() } else { who },
+                label: "Modem".into(),
+                body: string(&m["body"]),
+            },
+            id: string(&m["name"]),
+            unread: status == 0,
+            sent: status > 1,
+        });
+    }
+    out.sort_by_key(|m| std::cmp::Reverse(m.item.stamp));
+    Ok(out)
+}
+fn local_stamp(t: chrono::NaiveDateTime) -> i64 {
+    // Convert the modem's wall clock in the router's POSIX timezone.
+    unsafe {
+        let mut tm: libc::tm = std::mem::zeroed();
+        let raw = t.and_utc().timestamp();
+        libc::gmtime_r(&raw, &mut tm);
+        tm.tm_isdst = -1;
+        libc::mktime(&mut tm)
+    }
+}
+
+pub fn lock_len() -> Outcome<usize> {
+    let config = run(&["uci", "-q", "show", "gl_screen.generic"], "", 3)?;
+    if !config.contains("gl_screen.generic=") {
+        return Err("Display settings unavailable");
+    }
+    let get = |k: &str| {
+        config
+            .lines()
+            .filter_map(|l| l.split_once('='))
+            .find(|(name, _)| name == &k)
+            .map(|(_, v)| v.trim_matches(['\'', '"']))
+            .unwrap_or("")
+    };
+    if get("gl_screen.generic.ENABLE_PASSCODE") != "1" {
+        return Ok(0);
+    }
+    let len = get("gl_screen.generic.PASSCODE").len();
+    if (1..=12).contains(&len) {
+        Ok(len)
+    } else {
+        Err("Check display settings")
+    }
+}
+pub fn unlock(pin: &str) -> bool {
+    let Ok(code) = run(&["uci", "-q", "get", "gl_screen.generic.PASSCODE"], "", 3) else {
+        return false;
+    };
+    !code.is_empty()
+        && code.len() == pin.len()
+        && pin
+            .bytes()
+            .zip(code.bytes())
+            .fold(0u8, |acc, (a, b)| acc | (a ^ b))
+            == 0
 }
 
 #[cfg(test)]

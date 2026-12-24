@@ -6,7 +6,12 @@ pub struct Data {
     pub cell: Cell,
     pub meter: Meter,
     pub wifi: Wifi,
-    pub wg: Wireguard,
+    pub usage: crate::traffic::Usage,
+    pub clients: usize,
+    pub date: String,
+    pub firmware: String,
+    pub charging: bool,
+    pub web_ru: bool,
     pub ts: Tail,
     pub oc: Clash,
     pub phone: Phone,
@@ -24,16 +29,7 @@ pub struct Cell {
     pub bars: i32,
     pub quality: String,
     pub usage: Option<u64>,
-    pub data: Option<bool>,
     pub airplane: Option<bool>,
-    pub roaming: Option<bool>,
-}
-#[derive(Clone, Debug, Default)]
-pub struct Wireguard {
-    pub peers: Vec<(String, String)>,
-    pub rule: String,
-    pub selected: String,
-    pub online: bool,
 }
 
 pub fn number(v: &Value) -> Option<i64> {
@@ -81,7 +77,7 @@ impl Cell {
                     .filter(|v| (-180..=100).contains(v))
                     .map_or_else(|| "--".into(), |n| n.to_string())
             };
-            self.quality = format!("{} / {} dB", metric("rsrp"), metric("sinr"));
+            self.quality = format!("RSRP {} · SINR {}", metric("rsrp"), metric("sinr"));
         }
     }
 }
@@ -89,14 +85,15 @@ impl Cell {
 #[derive(Clone, Debug, Default)]
 pub struct Wifi {
     pub repeater: String,
-    pub ip: String,
-    pub radio: [Option<bool>; 3],
 }
-pub const BANDS: [(&str, &str); 3] = [
-    ("wifi2g", "2.4 GHz"),
-    ("wifi5g", "5 GHz"),
-    ("wifi6g", "6 GHz"),
-];
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Network {
+    pub ssid: String,
+    pub band: String,
+    pub saved: bool,
+    pub encrypted: bool,
+    pub enterprise: bool,
+}
 
 #[derive(Clone, Debug, Default)]
 pub struct Meter {
@@ -110,50 +107,60 @@ pub struct Meter {
 impl Meter {
     pub fn record(&mut self, down: u64, up: u64) {
         self.samples.push_back((down, up));
-        if self.samples.len() > 34 {
+        if self.samples.len() > 180 {
             self.samples.pop_front();
         }
     }
     pub fn rates(&self) -> (u64, u64) {
         self.samples.back().copied().unwrap_or_default()
     }
-    pub fn graph(&self) -> (Vec<i32>, Vec<i32>) {
-        let peak = self
-            .samples
-            .iter()
-            .map(|&(x, y)| x.max(y))
-            .max()
-            .unwrap_or_default()
-            .max(1) as f64;
-        let mut down = vec![0; 34];
-        let mut up = down.clone();
-        for (i, (x, y)) in self.samples.iter().rev().take(34).enumerate() {
-            down[33 - i] = (64. * *x as f64 / peak).round() as i32;
-            up[33 - i] = (64. * *y as f64 / peak).round() as i32;
-        }
-        (down, up)
-    }
 }
 
 pub fn bytes(n: u64) -> String {
-    let mut val = n as f64;
-    for unit in ["B", "KB", "MB", "GB", "TB"] {
-        if val < 1000. || unit == "TB" {
-            return format!("{val:.1} {unit}");
+    let mut x = n as f64;
+    for (i, unit) in ["B", "KB", "MB", "GB", "TB"].iter().enumerate() {
+        if x < 1024. || i == 4 {
+            return if i > 0 && (x < 10. || i >= 3 && x < 1000.) {
+                format!("{x:.1} {unit}")
+            } else {
+                format!("{x:.0} {unit}")
+            };
         }
-        val /= 1000.;
+        x /= 1024.;
     }
     unreachable!()
 }
-pub fn rate(n: u64) -> String {
-    let mbps = n as f64 / 125_000.;
-    if mbps >= 100. {
-        format!("{mbps:.0}M")
-    } else if mbps >= 1. {
-        format!("{mbps:.1}M")
+fn digits(x: f64) -> String {
+    if x < 0.05 {
+        "0".into()
+    } else if x < 10. {
+        format!("{x:.1}")
     } else {
-        format!("{:.0}k", mbps * 1000.)
+        format!("{x:.0}")
     }
+}
+pub fn rate(n: u64) -> String {
+    let (scale, unit) = if n >= 125_000_000 {
+        (125_000_000., "Gbit/s")
+    } else if n >= 125_000 {
+        (125_000., "Mbit/s")
+    } else {
+        (125., "kbit/s")
+    };
+    format!("{} {}", digits(n as f64 / scale), unit)
+}
+pub fn speeds((a, b): (u64, u64)) -> String {
+    let (scale, unit) = if a.max(b) >= 125_000 {
+        (125_000., "Mbit/s")
+    } else {
+        (125., "kbit/s")
+    };
+    format!(
+        "↓ {}  ↑ {} {}",
+        digits(a as f64 / scale),
+        digits(b as f64 / scale),
+        unit
+    )
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -264,6 +271,7 @@ pub struct Group {
 }
 #[derive(Clone, Debug, Default)]
 pub struct Clash {
+    pub hostnames: std::collections::HashMap<(String, String, String), String>,
     pub installed: bool,
     pub running: bool,
     pub mode: String,
@@ -356,10 +364,19 @@ fn peer(v: &Value) -> String {
         name.chars().take(128).collect()
     }
 }
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Sms {
+    pub item: Entry,
+    pub id: String,
+    pub unread: bool,
+    pub sent: bool,
+}
 #[derive(Clone, Debug, Default)]
 pub struct Phone {
     pub state: String,
     pub sms: Vec<Entry>,
+    pub records: Vec<Sms>,
+    pub unread: usize,
     pub sms_ok: bool,
     pub missed: Vec<Entry>,
     pub observed: VecDeque<Entry>,
@@ -417,12 +434,11 @@ impl Phone {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Change {
-    Sim(i64),
     Airplane(bool),
-    Roam(i64, bool),
-    Vpn(String, String),
-    Data(i64, bool),
-    Radio(usize, bool),
+    Join(String),
+    Disconnect,
+    ReadAll,
+    Delete(Sms),
     Advertise(bool),
     UseExit(String),
     Clash(bool),
@@ -441,23 +457,10 @@ impl Change {
                 "{} airplane mode? This changes calls, SMS and mobile data.",
                 verb(*on)
             ),
-            Self::Roam(_, on) => {
-                format!("{} data roaming? Your carrier may charge extra.", verb(*on))
-            }
-            Self::Vpn(id, _) if id.is_empty() => {
-                "Disconnect WireGuard? Traffic may leave the tunnel.".into()
-            }
-            Self::Vpn(_, name) => format!("Use WireGuard peer {name}? Your public IP may change."),
-            Self::Sim(slot) => format!("Prefer SIM {slot}? The modem will reconnect."),
-            Self::Data(slot, on) => format!(
-                "{} mobile data for SIM {slot}? Your connection may drop.",
-                verb(*on)
-            ),
-            Self::Radio(i, on) => format!(
-                "{} {} Wi-Fi? Connected clients may disconnect.",
-                verb(*on),
-                BANDS[*i].1
-            ),
+            Self::Join(name) => format!("Join {name}? This replaces the current uplink."),
+            Self::Disconnect => "Disconnect from the Wi-Fi network?".into(),
+            Self::ReadAll => "Mark all received messages as read?".into(),
+            Self::Delete(_) => "Delete this message from the modem?".into(),
             Self::Advertise(on) => format!(
                 "{} this router as an exit node? Approval may be required.",
                 verb(*on)

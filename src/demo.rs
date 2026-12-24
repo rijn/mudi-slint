@@ -2,30 +2,22 @@
 use crate::{model::*, screens::Page};
 pub fn data() -> Data {
     let mut d = Data {
-        clock: "10:24".into(),
-        battery: Some(86),
+        clock: "15:07".into(),
+        date: "Saturday, November 21.".into(),
+        clients: 3,
+        firmware: "4.10.4".into(),
+        battery: Some(92),
+        charging: true,
         plugged: true,
         cell: Cell {
             slot: 1,
-            carrier: "Northstar".into(),
+            carrier: "Nimbus".into(),
             network: "5G".into(),
-            bands: "n41 + B2".into(),
+            bands: "n78 + B3".into(),
             bars: 3,
-            quality: "-92 / 18 dB".into(),
-            usage: Some(4_823_124_050),
-            data: Some(true),
+            quality: "RSRP -98 · SINR 13".into(),
+            usage: Some(14_811_000_000),
             airplane: Some(false),
-            roaming: Some(false),
-        },
-        wg: Wireguard {
-            rule: "example".into(),
-            peers: vec![("1".into(), "Office".into())],
-            ..Wireguard::default()
-        },
-        wifi: Wifi {
-            repeater: "Studio Wi-Fi".into(),
-            ip: "192.0.2.18".into(),
-            radio: [Some(true), Some(true), Some(false)],
         },
         ts: Tail {
             state: "Connected".into(),
@@ -55,6 +47,7 @@ pub fn data() -> Data {
             ..Tail::default()
         },
         oc: Clash {
+            hostnames: Default::default(),
             installed: true,
             running: true,
             busy: false,
@@ -88,48 +81,180 @@ pub fn data() -> Data {
         },
         ..Data::default()
     };
-    for i in 0..34 {
-        let a = i as f64;
-        d.meter.record(
-            ((2.3 + (a / 3.0).sin() + 0.7 * (a / 1.4).sin()) * 1_200_000.) as u64,
-            ((1.5 + (a / 1.7).cos()) * 178_000.) as u64,
+    for i in 0..180 {
+        let a = std::f64::consts::PI * 2. * (i as f64 - 179.) / 90.;
+        d.meter
+            .record(((6. + 3.2 * a.sin()) * 125_000.) as u64, 29250);
+    }
+    d.meter.samples.pop_back();
+    d.meter.record(750_000, 29_250);
+    d.usage.today = 1_395_000_000;
+    d.usage.today_key = "2026-11-21".into();
+    for (i, n) in [
+        12, 3, 2, 5, 8, 10, 5, 2, 3, 7, 13, 5, 6, 9, 12, 9, 1, 3, 4, 8,
+    ]
+    .iter()
+    .enumerate()
+    {
+        d.usage
+            .daily
+            .insert(format!("2026-11-{:02}", i + 1), n * 105_850_000);
+    }
+    d.usage
+        .daily
+        .insert(d.usage.today_key.clone(), d.usage.today);
+    for (i, (name, down, up)) in [
+        ("phone", 537500, 11125),
+        ("laptop", 147000, 17000),
+        ("tablet", 74000, 1100),
+        ("Router", 4600, 150),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        d.usage.clients.insert(
+            name.into(),
+            crate::traffic::Client {
+                name: name.into(),
+                link: "Wi-Fi 5 GHz".into(),
+                rate: (down, up),
+                online: true,
+                total: (10381000, 0),
+                history: d
+                    .meter
+                    .samples
+                    .iter()
+                    .step_by(3)
+                    .map(|(d, u)| (*d / (1 + i as u64), *u))
+                    .collect(),
+            },
         );
+    }
+    for (i, (host, app, device, down)) in [
+        ("media.example", "YouTube", "phone", 537500),
+        ("video.example", "Netflix", "laptop", 123250),
+        ("social.example", "Instagram", "tablet", 42625),
+        ("ai.example", "ChatGPT", "laptop", 15900),
+        ("code.example", "GitHub", "phone", 13625),
+        ("mail.example", "IMAPS", "phone", 3400),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        d.usage.flows.push(crate::traffic::Flow {
+            source_port: String::new(),
+            host: host.into(),
+            client: device.into(),
+            app: app.into(),
+            proto: if i == 0 { "QUIC" } else { "HTTPS" }.into(),
+            transport: if i == 0 { "UDP" } else { "TCP" }.into(),
+            rate: (down, 0),
+            age: i as u64,
+        });
     }
     d.phone.state = "registered".into();
     d.phone.sms_ok = true;
-    for (n, label) in ["Incoming", "Missed", "Outgoing", "Incoming"]
-        .iter()
-        .enumerate()
+    d.phone.unread = 3;
+    for (i, name) in [
+        "Parcel Center",
+        "Bistro Lumen",
+        "+1 202 555 0100",
+        "Bank",
+        "Operator",
+    ]
+    .iter()
+    .enumerate()
     {
-        let e = Entry {
-            stamp: 1765812000 - 2540 * n as i64,
-            who: format!("+1 202 555 01{n}0"),
-            label: label.to_string(),
-            body: String::new(),
+        let stamp = 1795285080 - 2570 * i as i64;
+        let item = Entry {
+            stamp,
+            who: name.to_string(),
+            body: [
+                "Your delivery is on the way.",
+                "Your table for two tonight at 19:30 is confirmed. Reply C to cancel.",
+                "See you at the station.",
+                "Card payment approved.",
+                "Your data plan is active.",
+            ][i]
+                .into(),
+            label: "Modem".into(),
         };
-        d.phone.missed.push(e.clone());
-        d.phone.sms.push(Entry{label:"IMS".into(),body:"Welcome to the network. Your mobile data plan is active.\n\n测试短信 · 你好，世界。".into(),..e});
+        d.phone.records.push(Sms {
+            item,
+            id: i.to_string(),
+            unread: i < 3,
+            sent: false,
+        });
+        d.phone.missed.push(Entry {
+            stamp,
+            who: format!("+1 202 555 01{i}0"),
+            label: ["Incoming", "Missed", "Outgoing", "Incoming", "Missed"][i].into(),
+            body: String::new(),
+        });
     }
     d
+}
+pub fn prepare(n: &mut crate::screens::Nav, name: &str) {
+    n.cap = 50;
+    n.lang = if name == "settings-ru" { 2 } else { 0 };
+    n.offset = if name == "shortcuts" { 200 } else { 0 };
+    n.nets = [
+        "Harbor Loft",
+        "Bistro Lumen Guest",
+        "Nimbus-5G-82A",
+        "Library access",
+        "Studio",
+    ]
+    .iter()
+    .enumerate()
+    .map(|(i, k)| Network {
+        ssid: k.to_string(),
+        band: if i < 2 { "2.4 + 5" } else { "5" }.into(),
+        saved: i == 0,
+        encrypted: i != 1,
+        enterprise: false,
+    })
+    .collect();
+    if name == "keyboard" {
+        n.field = "sample123".into();
+        n.visible = true;
+    }
+    if name == "passcode" {
+        n.field = "00".into();
+    }
 }
 pub fn screens(d: &Data) -> Vec<(&'static str, Page)> {
     use Page::*;
     vec![
         ("home", Home),
-        ("sim", Sim),
-        ("monitor", Monitor),
+        ("shortcuts", Home),
+        ("network", Sim),
+        ("traffic", Monitor),
+        ("mobile", Mobile),
+        ("devices", Devices),
+        ("device", Device("phone".into())),
+        ("services", Services),
+        ("hosts", Hosts),
+        ("connections", Connections),
+        ("dns", Dns),
+        ("protocols", Protocols),
+        ("limits", Limits),
+        ("settings", Settings),
+        ("settings-ru", Settings),
+        ("sms", Sms),
+        ("message", Message(d.phone.records[1].clone())),
+        ("lock", Lock),
+        ("passcode", Pin),
+        ("wifi", Wifi),
+        ("keyboard", Keyboard("Bistro Lumen".into())),
+        ("power", Power),
+        ("notification", Notification),
         ("openclash", Clash),
         ("tailscale", Tail),
         ("calls", Phone),
-        ("pages", Pages),
-        ("wifi", Wifi),
-        ("settings", Settings),
-        ("power", Power),
         ("exits", Exits),
         ("groups", Groups),
         ("nodes", Nodes("Streaming".into())),
-        ("sms", Phone),
-        ("message", Detail(d.phone.sms[0].clone())),
         ("confirm", Confirm(Change::UseExit("100.64.0.22".into()))),
     ]
 }

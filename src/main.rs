@@ -1,3 +1,4 @@
+mod chart;
 mod check;
 mod demo;
 mod input;
@@ -5,6 +6,7 @@ mod model;
 mod router;
 mod runtime;
 mod screens;
+mod traffic;
 
 use screens::{layout, Nav};
 use slint::{
@@ -34,7 +36,10 @@ struct Display {
 }
 impl Display {
     fn new() -> Result<Self> {
-        let w = MinimalSoftwareWindow::new(RepaintBufferType::ReusedBuffer);
+        // A clipped repeater moves as one layer. Rebuild the full in-memory
+        // surface on damage so a scroll cannot expose pixels of the old row.
+        // The framebuffer writer still skips unchanged rows.
+        let w = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
         platform::set_platform(Box::new(Host(w.clone())))?;
         let ui = Panel::new()?;
         w.set_size(slint::PhysicalSize::new(WIDTH as u32, HEIGHT as u32));
@@ -71,9 +76,13 @@ fn preview(folder: &Path) -> Result<()> {
     fs::create_dir_all(folder)?;
     let mut nav = Nav::new();
     for (name, page) in demo::screens(&d) {
-        nav.go(screens::Page::Home);
+        nav.go(if name == "notification" {
+            screens::Page::Lock
+        } else {
+            screens::Page::Home
+        });
         nav.go(page);
-        nav.sms = name == "sms";
+        demo::prepare(&mut nav, name);
         layout(&mut nav, &d).paint(&display.ui, &nav, &d);
         display.render();
         display.png(&folder.join(format!("{name}.png")))?;

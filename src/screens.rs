@@ -1,83 +1,89 @@
-use crate::{model::*, Glyph, Kind, Panel, Tile};
+// Rust navigation, layout and hit testing for the MudiScreen-style Slint surface.
+use crate::{chart, model::*, traffic::*, Glyph, Kind, Panel, Tile};
 use slint::{Color, Model, ModelRc};
+use std::collections::BTreeMap;
+const WHITE: u32 = 0xecf0f6;
+const BLUE: u32 = 0x2f8cff;
+const VIOLET: u32 = 0xb06af0;
+const MINT: u32 = 0x34c759;
+const AMBER: u32 = 0xff9f0a;
+const RED: u32 = 0xff453a;
+const MUTED: u32 = 0x8c98ad;
+const DARK: u32 = 0x222e46;
 
-pub const HEADER: i32 = 35;
-pub const VIEWPORT: i32 = crate::HEIGHT as i32 - HEADER;
-const WHITE: u32 = 0xe8f0ff;
-const BLUE: u32 = 0x469fff;
-const VIOLET: u32 = 0xc291ff;
-const MINT: u32 = 0x47dcb1;
-const AMBER: u32 = 0xffb565;
-const RED: u32 = 0xff808e;
-const MUTED: u32 = 0x93a8c5;
-const PRIMARY: u32 = 0x2168c5;
-
-#[derive(Clone, Debug, PartialEq, Eq, Default)]
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub enum Page {
     #[default]
     Home,
+    Lock,
+    Pin,
     Sim,
     Monitor,
-    Clash,
-    Tail,
-    Phone,
-    Pages,
+    Mobile,
+    Devices,
+    Device(String),
+    Services,
+    Service(String),
+    Hosts,
+    Connections,
+    Protocols,
+    Dns,
+    Limits,
     Wifi,
+    Keyboard(String),
     Settings,
     Power,
-    Vpn,
+    Sms,
+    Message(Sms),
+    Phone,
+    Detail(Entry),
+    Clash,
+    Tail,
     Exits,
     Groups,
     Nodes(String),
-    Detail(Entry),
     Confirm(Change),
+    Notification,
 }
-pub const SHORTCUTS: [Page; 6] = [
-    Page::Home,
-    Page::Sim,
-    Page::Monitor,
-    Page::Clash,
-    Page::Tail,
-    Page::Phone,
-];
 impl Page {
     pub fn title(&self) -> &str {
         match self {
             Self::Home => "Home",
-            Self::Sim => "Active SIM",
-            Self::Monitor => "Monitor",
-            Self::Clash => "OpenClash",
-            Self::Tail => "Tailscale",
-            Self::Phone => "Calls & SMS",
-            Self::Pages => "Pages",
-            Self::Wifi => "Wi-Fi",
-            Self::Settings => "Settings",
+            Self::Lock => "",
+            Self::Pin => "Enter passcode",
+            Self::Sim => "Network",
+            Self::Monitor => "Traffic",
+            Self::Mobile => "Mobile data",
+            Self::Devices => "Devices",
+            Self::Device(dev) => dev,
+            Self::Services => "Apps & services",
+            Self::Service(s) => s,
+            Self::Hosts => "Hosts",
+            Self::Connections => "Connections",
+            Self::Protocols => "Protocols",
+            Self::Dns => "DNS",
+            Self::Settings | Self::Limits => "Settings",
+            Self::Wifi => "Wi-Fi networks",
+            Self::Keyboard(_) => "Password",
             Self::Power => "Power",
-            Self::Vpn => "WireGuard",
+            Self::Sms => "SMS",
+            Self::Message(m) => &m.item.who,
+            Self::Phone => "Calls",
+            Self::Detail(_) => "Call details",
+            Self::Tail => "Tailscale",
+            Self::Clash => "OpenClash",
             Self::Exits => "Exit nodes",
             Self::Groups => "Proxy groups",
             Self::Nodes(_) => "Select node",
-            Self::Detail(e) => {
-                if matches!(e.label.as_str(), "Modem" | "IMS") {
-                    "Message"
-                } else {
-                    "Call details"
-                }
-            }
             Self::Confirm(_) => "Confirm",
+            Self::Notification => "Missed call",
         }
     }
-    fn glyph(&self) -> (Glyph, u32) {
+    fn header(&self) -> i32 {
         match self {
-            Self::Home => (Glyph::Home, BLUE),
-            Self::Sim => (Glyph::Sim, MINT),
-            Self::Monitor => (Glyph::Monitor, VIOLET),
-            Self::Clash => (Glyph::Clash, AMBER),
-            Self::Tail => (Glyph::Tailscale, BLUE),
-            Self::Phone => (Glyph::Messages, MINT),
-            Self::Wifi => (Glyph::Wifi, BLUE),
-            Self::Power => (Glyph::Power, RED),
-            _ => (Glyph::Settings, MUTED),
+            Self::Home | Self::Lock => 28,
+            Self::Pin => 0,
+            _ => 40,
         }
     }
 }
@@ -89,383 +95,1503 @@ pub enum Action {
     Back,
     Ask(Change),
     Apply(Change),
-    Tab(bool),
-    Bright(i32),
-    Timeout(u64),
+    Range(usize),
+    Today(bool),
+    Lang(u32),
+    Cap(u32),
+    Cycle(u32),
+    Key(String),
+    Unlock,
+    Scan,
     Sleep,
+    Save,
 }
 #[derive(Default)]
 pub struct Nav {
     pub page: Page,
     pub offset: i32,
-    pub sms: bool,
+    pub busy: bool,
     pub brightness: i32,
     pub timeout: u64,
-    pub busy: bool,
-    stack: Vec<(Page, i32)>,
+    pub range: usize,
+    pub today: bool,
+    pub lang: u32,
+    pub cap: u32,
+    pub cycle: u32,
+    pub nets: Vec<Network>,
+    pub scanning: bool,
+    pub field: String,
+    pub visible: bool,
+    pub upper: bool,
+    pub symbols: bool,
+    pub pin_len: usize,
+    pub(crate) stack: Vec<(Page, i32)>,
 }
 impl Nav {
     pub fn new() -> Self {
         Self {
             brightness: 80,
             timeout: 60,
+            cycle: 1,
+            pin_len: 4,
             ..Self::default()
         }
     }
     pub fn go(&mut self, page: Page) {
-        if page == Page::Home {
+        if matches!(page, Page::Home | Page::Lock) {
             self.stack.clear();
+            self.field.clear();
+            self.visible = false;
         } else {
             self.stack.push((self.page.clone(), self.offset));
+            if matches!(page, Page::Keyboard(_) | Page::Pin) {
+                self.field.clear();
+                self.visible = false;
+                self.upper = false;
+                self.symbols = false;
+            }
         }
         self.page = page;
         self.offset = 0;
     }
     pub fn back(&mut self) {
+        if matches!(self.page, Page::Keyboard(_) | Page::Pin) {
+            self.field.clear();
+            self.visible = false;
+        }
         (self.page, self.offset) = self.stack.pop().unwrap_or_default();
     }
-    pub fn handle(&mut self, action: Action) -> Option<Action> {
-        match action {
-            Action::Go(p) => self.go(p),
+    pub fn handle(&mut self, a: Action) -> Option<Action> {
+        match a {
+            Action::Go(p) => {
+                if self.page == Page::Notification {
+                    self.back();
+                }
+                let scan = p == Page::Wifi && self.nets.is_empty();
+                self.go(p);
+                if scan {
+                    return self.handle(Action::Scan);
+                }
+            }
             Action::Back => self.back(),
-            Action::Ask(change) if !self.busy => self.go(Page::Confirm(change)),
+            Action::Ask(c) if !self.busy => self.go(Page::Confirm(c)),
             Action::Apply(ref c) if !self.busy && self.page == Page::Confirm(c.clone()) => {
                 self.back();
+                if matches!(c, Change::Delete(_)) && matches!(self.page, Page::Message(_)) {
+                    self.back();
+                }
                 self.busy = true;
-                return Some(action);
+                return Some(a);
             }
-            Action::Tab(sms) => {
-                self.sms = sms;
-                self.offset = 0;
+            Action::Scan if !self.scanning => {
+                self.scanning = true;
+                return Some(a);
             }
-            Action::Timeout(t) => self.timeout = t,
-            Action::Bright(b) => {
-                self.brightness = b;
-                return Some(action);
+            Action::Range(v) => self.range = v,
+            Action::Today(v) => self.today = v,
+            Action::Cap(n) => {
+                self.cap = n;
+                return Some(Action::Save);
             }
-            Action::Sleep => return Some(action),
+            Action::Cycle(n) => {
+                self.cycle = n;
+                return Some(Action::Save);
+            }
+            Action::Lang(n) => {
+                self.lang = n;
+                return Some(Action::Save);
+            }
+            Action::Key(k) => match k.as_str() {
+                "erase" => {
+                    self.field.pop();
+                }
+                "shift" => self.upper = !self.upper,
+                "symbols" => self.symbols = !self.symbols,
+                "show" => self.visible = !self.visible,
+                _ => {
+                    if self.field.len() + k.len() <= 63 {
+                        self.field.push_str(&k);
+                    }
+                    self.upper = false;
+                    if self.page == Page::Pin && self.field.len() >= self.pin_len {
+                        return Some(Action::Unlock);
+                    }
+                }
+            },
+            Action::Sleep | Action::Unlock => return Some(a),
             _ => (),
         }
         None
     }
 }
-
 #[derive(Default)]
 pub struct Layout {
     pub tiles: Vec<Tile>,
     pub actions: Vec<Action>,
     y: i32,
     pub limit: i32,
+    pub header: i32,
+    overlay: Vec<Tile>,
+    commands: Vec<Action>,
+    modal: String,
+    explanation: String,
+    top: i32,
+    size: i32,
+    heading: String,
+    locked: bool,
+    ru: bool,
 }
 fn color(rgb: u32) -> Color {
     Color::from_argb_encoded(0xff000000 | rgb)
 }
-fn show(value: &str) -> &str {
-    if value.is_empty() {
-        "--"
+fn show(s: &str) -> &str {
+    if s.is_empty() {
+        "—"
     } else {
-        value
+        s
     }
 }
-fn title(s: &str) -> String {
-    let mut c = s.chars();
-    c.next()
-        .map(|x| x.to_uppercase().to_string() + c.as_str())
-        .unwrap_or_default()
-}
-fn tile(kind: Kind, label: &str, h: i32) -> Tile {
+fn tile(kind: Kind, title: &str, h: i32) -> Tile {
     Tile {
         kind,
-        title: label.into(),
+        title: title.into(),
         px: 8,
-        tall: h,
         wide: 224,
+        tall: h,
         tint: color(WHITE),
         ..Tile::default()
     }
 }
-impl Layout {
-    fn put(&mut self, mut cell: Tile, action: Action) {
-        cell.chinese = [&cell.title, &cell.sub, &cell.value].iter().any(|s| {
-            s.chars()
-                .any(|c| matches!(c as u32,0x2e80..=0x9fff|0xf900..=0xfaff|0xff00..=0xffef))
-        });
-        cell.py = self.y;
-        self.tiles.push(cell);
-        self.actions.push(action);
+fn chinese(s: &str) -> bool {
+    s.chars()
+        .any(|c| matches!(c as u32,0x2e80..=0x9fff|0xf900..=0xfaff|0xff00..=0xffef))
+}
+fn wan(d: &Data) -> &str {
+    let iface = d.meter.iface.as_str();
+    if iface.starts_with("wlan") || iface.starts_with("sta") || iface.starts_with("apcli") {
+        "wifi"
+    } else if iface.starts_with("eth") || iface.starts_with("br-wan") {
+        "LAN"
+    } else if iface.starts_with("usb") {
+        "USB"
+    } else {
+        ""
     }
-    fn row(&mut self, cell: Tile, a: Action) {
-        let h = cell.tall;
-        self.put(cell, a);
-        self.y += h + 5;
+}
+impl Layout {
+    fn put(&mut self, mut t: Tile, a: Action) {
+        t.py += self.y;
+        t.chinese = chinese(&t.title) || chinese(&t.sub) || chinese(&t.value);
+        self.tiles.push(t);
+        self.actions.push(a);
+    }
+    fn row(&mut self, t: Tile, a: Action) {
+        let h = t.tall;
+        self.put(t, a);
+        self.y += h + 3;
     }
     fn section(&mut self, name: &str) {
-        self.put(tile(Kind::Section, name, 24), Action::None);
-        self.y += 24;
-    }
-    fn info(&mut self, name: &str, value: &str) {
         self.row(
             Tile {
-                value: show(value).into(),
-                ..tile(Kind::Info, name, 31)
+                tint: color(MUTED),
+                ..tile(Kind::Section, name, 25)
             },
             Action::None,
         );
     }
-    fn note(&mut self, body: &str) {
-        // Conservative line count for full-width characters and explicit breaks.
-        let lines = body
+    fn info(&mut self, name: &str, val: &str) {
+        self.row(
+            Tile {
+                value: show(val).into(),
+                ..tile(Kind::Info, name, 29)
+            },
+            Action::None,
+        );
+    }
+    fn text(&mut self, name: &str, tint: u32) {
+        let size = name
             .split('\n')
             .map(|l| {
+                // Multi-line UI notes have explicit breaks for the router font.
+                if tint == MUTED && name.contains('\n') {
+                    return 1;
+                }
                 l.chars()
                     .map(|c| if c.is_ascii() { 1 } else { 2 })
                     .sum::<usize>()
-                    .div_ceil(26)
+                    .div_ceil(34)
                     .max(1)
             })
             .sum::<usize>();
-        self.row(tile(Kind::Note, body, 22 + lines as i32 * 26), Action::None);
-    }
-    fn hero(&mut self, name: &str, sub: &str, icon: Glyph, tint: u32, a: Action) {
         self.row(
             Tile {
-                symbol: icon,
+                tint: color(tint),
+                ..tile(
+                    Kind::Note,
+                    name,
+                    (if chinese(name) { 26 } else { 18 }) * size as i32 + 5,
+                )
+            },
+            Action::None,
+        );
+    }
+    fn note(&mut self, name: &str) {
+        self.text(name, MUTED);
+    }
+    fn hero(&mut self, label: &str, sub: &str, symbol: Glyph, tint: u32, a: Action) {
+        self.put(
+            Tile {
+                symbol,
                 sub: sub.into(),
                 tint: color(tint),
                 arrow: a != Action::None,
-                ..tile(Kind::Hero, name, 60)
+                ..tile(Kind::Hero, label, 60)
+            },
+            a,
+        );
+        self.y += 66;
+    }
+    fn option(&mut self, name: &str, val: &str, sub: &str, icon: Option<Glyph>, a: Action) {
+        self.row(
+            Tile {
+                has_icon: icon.is_some(),
+                symbol: icon.unwrap_or_default(),
+                tint: color(MUTED),
+                sub: sub.into(),
+                value: val.into(),
+                arrow: a != Action::None,
+                ..tile(Kind::Link, name, if sub.is_empty() { 33 } else { 43 })
             },
             a,
         );
     }
     fn link(&mut self, name: &str, sub: &str, a: Action) {
-        self.row(
-            Tile {
-                sub: sub.into(),
-                arrow: a != Action::None,
-                ..tile(Kind::Link, name, if sub.is_empty() { 40 } else { 49 })
-            },
-            a,
-        );
+        self.option(name, "", sub, None, a);
     }
     fn toggle(&mut self, name: &str, sub: &str, on: bool, c: Change) {
         self.row(
             Tile {
                 active: on,
                 sub: sub.into(),
-                ..tile(Kind::Switcher, name, if sub.is_empty() { 40 } else { 49 })
+                tint: color(if matches!(c, Change::Airplane(_)) {
+                    AMBER
+                } else {
+                    MINT
+                }),
+                ..tile(Kind::Switcher, name, if sub.is_empty() { 33 } else { 43 })
             },
             Action::Ask(c),
         );
     }
+    fn radio(&mut self, name: &str, value: &str, on: bool, a: Action) {
+        self.row(
+            Tile {
+                value: value.into(),
+                active: on,
+                ..tile(Kind::Radio, name, 29)
+            },
+            a,
+        );
+    }
     fn buttons(&mut self, items: &[(&str, bool, Action)]) {
-        let w = 230 / items.len() as i32;
-        for (i, (s, active, a)) in items.iter().enumerate() {
+        self.put(tile(Kind::Group, "", 37), Action::None);
+        let width = 218 / items.len() as i32;
+        for (i, (label, selected, a)) in items.iter().enumerate() {
             self.put(
                 Tile {
-                    active: *active,
-                    px: 8 + i as i32 * w,
-                    wide: w - 6,
-                    tint: color(PRIMARY),
-                    ..tile(Kind::Button, s, 38)
+                    px: 11 + i as i32 * width,
+                    py: 3,
+                    wide: width,
+                    active: *selected,
+                    ..tile(Kind::Segment, label, 31)
                 },
                 a.clone(),
             );
         }
-        self.y += 43;
+        self.y += 40;
     }
-    fn grid(&mut self, pages: &[Page], height: i32, highlight: Option<&Page>) {
-        for row in pages.chunks(3) {
-            for (i, p) in row.iter().enumerate() {
-                let (symbol, tint) = p.glyph();
-                self.put(
-                    Tile {
-                        px: 8 + i as i32 * 77,
-                        wide: 70,
-                        symbol,
-                        tint: color(tint),
-                        active: Some(p) == highlight,
-                        ..tile(Kind::Tile, p.title(), height)
-                    },
-                    Action::Go(p.clone()),
-                );
-            }
-            self.y += 6 + height;
+    fn button(&mut self, label: &str, tint: u32, a: Action) {
+        self.row(
+            Tile {
+                tint: color(tint),
+                ..tile(Kind::Button, label, 38)
+            },
+            a,
+        );
+        self.y += 3;
+    }
+    fn stats(&mut self, items: [(&str, String, u32); 3]) {
+        self.put(tile(Kind::Group, "", 61), Action::None);
+        for (i, (name, val, tint)) in items.into_iter().enumerate() {
+            let (num, unit) = val.split_once(' ').unwrap_or((&val, ""));
+            self.put(
+                Tile {
+                    px: 8 + i as i32 * 74,
+                    wide: 74,
+                    active: i != 0,
+                    tint: color(tint),
+                    sub: unit.into(),
+                    value: num.into(),
+                    ..tile(Kind::Stat, name, 61)
+                },
+                Action::None,
+            );
         }
+        self.y += 64;
+    }
+    fn plot(
+        &mut self,
+        title: &str,
+        series: &[Pair],
+        span: usize,
+        start: &str,
+        bars: bool,
+        mobile: bool,
+    ) {
+        let peak = series
+            .iter()
+            .map(|p| if bars { sum(*p) } else { p.0.max(p.1) })
+            .max()
+            .unwrap_or(0)
+            .max(1);
+        let factor = if mobile { 1024. * 1024. } else { 125. };
+        let n = peak as f64 / factor;
+        let pow = 10f64.powf(n.log10().floor());
+        let ceiling = ([1., 2., 5., 10.]
+            .iter()
+            .find(|&&step| pow * step >= n)
+            .unwrap_or(&10.)
+            * pow
+            * factor)
+            .ceil() as u64;
+        let scale = if mobile {
+            bytes(ceiling)
+        } else {
+            rate(ceiling)
+        }
+        .replace(".0 ", " ");
+        self.row(
+            Tile {
+                plot: chart::plot(series, span, ceiling, bars),
+                active: !mobile,
+                sub: start.into(),
+                second: mobile as i32,
+                value: scale.into(),
+                ..tile(Kind::Chart, title, 137)
+            },
+            Action::None,
+        );
+    }
+    fn entry(
+        &mut self,
+        label: &str,
+        sub: &str,
+        value: &str,
+        icon: Option<Glyph>,
+        tint: u32,
+        a: Action,
+    ) {
+        self.row(
+            Tile {
+                has_icon: icon.is_some(),
+                symbol: icon.unwrap_or_default(),
+                tint: color(tint),
+                active: icon.is_some(),
+                sub: sub.into(),
+                value: value.into(),
+                ..tile(Kind::Entry, label, if sub.is_empty() { 29 } else { 41 })
+            },
+            a,
+        );
+    }
+    fn bar(&mut self, label: &str, sub: &str, val: &str, ratio: (f64, f64), tint: u32, a: Action) {
+        let fraction = (ratio.0.clamp(0., 1.) * 224.) as i32;
+        self.row(
+            Tile {
+                fraction,
+                second: ((ratio.1.clamp(0., 1.) * 224.) as i32).min(224 - fraction),
+                tint: color(tint),
+                value: val.into(),
+                sub: sub.into(),
+                ..tile(Kind::Bar, label, if sub.is_empty() { 29 } else { 41 })
+            },
+            a,
+        );
+    }
+    fn dialog(
+        &mut self,
+        title: &str,
+        body: &str,
+        items: &[(&str, u32, Action)],
+        notification: bool,
+    ) {
+        self.modal = title.into();
+        self.explanation = body.into();
+        let lines = body
+            .split('\n')
+            .map(|s| s.chars().count().div_ceil(23))
+            .sum::<usize>()
+            .min(6);
+        self.size =
+            55 + 18 * lines as i32 + items.len() as i32 * 48 + if notification { 34 } else { 0 };
+        self.top = (320 - self.size) / 2;
+        for (i, (label, tint, a)) in items.iter().enumerate() {
+            self.overlay.push(Tile {
+                active: true,
+                tint: color(*tint),
+                px: 34,
+                py: self.top + self.size - 48 * (items.len() - i) as i32 - 6,
+                wide: 172,
+                ..tile(Kind::Button, label, 42)
+            });
+            self.commands.push(a.clone());
+        }
+        self.limit = 0;
     }
     pub fn hit(&self, nav: &Nav, x: i32, y: i32) -> (i32, Action) {
-        if y < HEADER {
+        let modal = !self.modal.is_empty();
+        if !modal && self.locked {
+            return (-1, Action::Unlock);
+        }
+        if !modal && y < self.header {
             return (
                 -1,
-                if x >= 148 {
-                    Action::None
-                } else if nav.page == Page::Home {
-                    Action::Go(Page::Pages)
-                } else {
+                if self.header == 40 {
                     Action::Back
+                } else {
+                    Action::None
                 },
             );
         }
-        let y = y - HEADER + nav.offset;
-        for (i, t) in self.tiles.iter().enumerate() {
+        let (tiles, actions, y) = if modal {
+            (&self.overlay, &self.commands, y)
+        } else {
+            (&self.tiles, &self.actions, y - self.header + nav.offset)
+        };
+        for (i, t) in tiles.iter().enumerate() {
             if (t.px..t.px + t.wide).contains(&x)
                 && (t.py..t.py + t.tall).contains(&y)
-                && self.actions[i] != Action::None
+                && actions[i] != Action::None
             {
-                return (i as i32, self.actions[i].clone());
+                return (i as i32, actions[i].clone());
             }
         }
         (-1, Action::None)
     }
     pub fn paint(&self, ui: &Panel, nav: &Nav, d: &Data) {
-        ui.set_heading(
-            if nav.page == Page::Home {
-                d.clock.as_str()
+        ui.set_heading(self.heading.as_str().into());
+        ui.set_clock(d.clock.as_str().into());
+        ui.set_date(d.date.as_str().into());
+        ui.set_unlock_text(
+            if self.ru {
+                "Нажмите, чтобы открыть"
             } else {
-                nav.page.title()
+                "Tap to open"
             }
             .into(),
         );
-        ui.set_network(d.cell.network.as_str().into());
+        ui.set_locked(self.locked);
+        ui.set_network(
+            if d.cell.airplane == Some(true) {
+                ""
+            } else {
+                &d.cell.network
+            }
+            .into(),
+        );
+        ui.set_wan(wan(d).into());
         ui.set_bars(d.cell.bars);
         ui.set_battery(d.battery.unwrap_or(-1));
         ui.set_plugged(d.plugged);
-        ui.set_at_home(nav.page == Page::Home);
+        ui.set_charging(d.charging);
+        ui.set_header(self.header);
         ui.set_offset(nav.offset);
         ui.set_limit(self.limit);
-        // Keep the Slint model in place on periodic refreshes. A rate change
-        // should not invalidate the entire grid or a long list of peers.
+        ui.set_modal(self.modal.as_str().into());
+        ui.set_explanation(self.explanation.as_str().into());
+        ui.set_top(self.top);
+        ui.set_dialog_size(self.size);
+        ui.set_incoming(nav.page == Page::Notification);
+        if !self.overlay.is_empty() {
+            ui.set_choices(ModelRc::from(self.overlay.as_slice()));
+        }
         let model = ui.get_tiles();
         if model.row_count() != self.tiles.len() {
             ui.set_tiles(ModelRc::from(self.tiles.as_slice()));
         } else {
-            for (idx, next) in self.tiles.iter().enumerate() {
-                if model.row_data(idx).as_ref() != Some(next) {
-                    model.set_row_data(idx, next.clone());
+            for (i, t) in self.tiles.iter().enumerate() {
+                if model.row_data(i).as_ref() != Some(t) {
+                    model.set_row_data(i, t.clone());
                 }
             }
         }
-        if nav.page == Page::Monitor {
-            let (down, up) = d.meter.graph();
-            ui.set_down(ModelRc::from(down.as_slice()));
-            ui.set_up(ModelRc::from(up.as_slice()));
+    }
+}
+
+fn home(l: &mut Layout, d: &Data, nav: &Nav) {
+    use Action::Go;
+    use Page::*;
+    let c = &d.cell;
+    let m = &d.meter;
+    let speed = speeds(m.rates());
+    let (heading, icon, tint) = match wan(d) {
+        "wifi" => (
+            if d.wifi.repeater.is_empty() {
+                "Wi-Fi".into()
+            } else {
+                format!("Wi-Fi: {}", d.wifi.repeater)
+            },
+            Glyph::Wifi,
+            BLUE,
+        ),
+        "LAN" => ("Ethernet".into(), Glyph::Globe, BLUE),
+        "USB" => ("USB modem".into(), Glyph::Globe, BLUE),
+        _ if m.iface.is_empty() => (
+            if c.airplane == Some(true) {
+                "Airplane mode"
+            } else {
+                "No internet"
+            }
+            .into(),
+            Glyph::Globe,
+            RED,
+        ),
+        _ if m.iface.starts_with("rmnet") || m.iface.starts_with("wwan") => (
+            format!(
+                "{} · {}",
+                if c.carrier.is_empty() {
+                    "Mobile"
+                } else {
+                    &c.carrier
+                },
+                c.network
+            ),
+            Glyph::Signal,
+            BLUE,
+        ),
+        _ => (format!("Via {}", m.iface), Glyph::Globe, BLUE),
+    };
+    l.y = 2;
+    l.hero(
+        &heading,
+        if m.iface.is_empty() {
+            "No route"
+        } else {
+            &speed
+        },
+        icon,
+        tint,
+        Go(Sim),
+    );
+    l.tiles[0].fraction = c.bars;
+    let today = if c.usage.is_some() {
+        d.usage.today
+    } else {
+        d.usage.wan_today
+    };
+    let (_, used) = d.usage.period(nav.cycle);
+    let cap = (nav.cap as u64) << 30;
+    let subtitle = if cap != 0 && used >= cap * 8 / 10 {
+        format!("{} of {} used", bytes(used), bytes(cap))
+    } else {
+        speed
+    };
+    l.hero(
+        &format!("Traffic · {}", bytes(today)),
+        &subtitle,
+        Glyph::Monitor,
+        VIOLET,
+        Go(Monitor),
+    );
+    // Keep every stock tile in its original position. The extra row begins
+    // immediately below the initial viewport and scrolls with the home list.
+    let unread = if d.phone.unread > 0 {
+        format!("{} new", d.phone.unread)
+    } else {
+        "—".into()
+    };
+    for (index, (name, value, icon, page)) in [
+        ("Devices", d.clients.to_string(), Glyph::Devices, Sim),
+        ("SMS", unread, Glyph::Messages, Sms),
+        ("Settings", String::new(), Glyph::Settings, Settings),
+        ("Power", String::new(), Glyph::Power, Power),
+        ("Tailscale", String::new(), Glyph::Tailscale, Tail),
+        ("OpenClash", String::new(), Glyph::Clash, Clash),
+        ("Calls", String::new(), Glyph::Call, Phone),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let (column, dy) = if index < 4 {
+            (index % 3, index / 3 * 68)
+        } else {
+            (index - 4, 158)
+        };
+        l.put(
+            Tile {
+                px: 8 + column as i32 * 77,
+                wide: 70,
+                py: dy as i32,
+                value: value.into(),
+                symbol: icon,
+                tint: color(MUTED),
+                ..tile(Kind::Tile, name, 62)
+            },
+            Go(page),
+        );
+    }
+    l.y += 230;
+}
+fn network(l: &mut Layout, d: &Data) {
+    let c = &d.cell;
+    l.section("Cellular");
+    if let Some(on) = c.airplane {
+        l.toggle(
+            "Airplane mode",
+            "cellular off; Wi-Fi stays on",
+            on,
+            Change::Airplane(!on),
+        );
+    } else {
+        l.info("Airplane mode", "—");
+    }
+    if c.network.is_empty() || c.airplane == Some(true) {
+        l.info(
+            "Network",
+            if c.airplane == Some(true) {
+                "Airplane mode"
+            } else {
+                "—"
+            },
+        );
+    } else {
+        l.info("Carrier", &c.carrier);
+        l.info("Network", &format!("{} · SIM {}", c.network, c.slot));
+        l.info("Signal", &c.quality);
+        if !c.bands.is_empty() {
+            l.info("Bands", &c.bands);
         }
+    }
+    l.section("Internet over Wi-Fi");
+    l.info(
+        "Network",
+        if d.wifi.repeater.is_empty() {
+            "not used"
+        } else {
+            &d.wifi.repeater
+        },
+    );
+    if !d.wifi.repeater.is_empty() {
+        l.tiles.last_mut().unwrap().tint = color(MINT);
+    }
+    l.option(
+        "Wi-Fi networks",
+        "",
+        "",
+        Some(Glyph::Wifi),
+        Action::Go(Page::Wifi),
+    );
+    if !d.wifi.repeater.is_empty() {
+        l.button("Disconnect", WHITE, Action::Ask(Change::Disconnect));
+    }
+    l.section("Internet");
+    l.info("Interface", &d.meter.iface);
+    l.info("Speed", &speeds(d.meter.rates()));
+    l.info("Devices", &d.clients.to_string());
+    l.section("Router");
+    if let Some(b) = d.battery {
+        l.info(
+            "Battery",
+            &format!(
+                "{b}%{}",
+                if d.charging {
+                    ", charging"
+                } else if d.plugged {
+                    ", plugged in"
+                } else {
+                    ""
+                }
+            ),
+        );
+    }
+    if let Some(t) = d.meter.temp {
+        l.info("Temperature", &format!("{t} °C"));
+    }
+    l.info("Uptime", &d.meter.uptime);
+    l.info("Firmware", &format!("GL {}", d.firmware));
+}
+fn traffic(l: &mut Layout, d: &Data, n: &Nav) {
+    use Page::*;
+    let u = &d.usage;
+    let m = &d.meter;
+    l.buttons(&[
+        ("Live", n.range == 0, Action::Range(0)),
+        ("1 hour", n.range == 1, Action::Range(1)),
+        ("24 hours", n.range == 2, Action::Range(2)),
+    ]);
+    let mut series = m.samples.iter().copied().collect::<Vec<_>>();
+    let mut peak = series
+        .iter()
+        .map(|v| v.0.max(v.1))
+        .max()
+        .unwrap_or_default();
+    let mut amounts = m.rates();
+    let (left, right, start, span) = if n.range == 0 {
+        ("Download", "Upload", "−3 min", 180)
+    } else {
+        let len = if n.range == 1 { 60 } else { 1440 };
+        let mins = u
+            .minutes
+            .iter()
+            .skip(u.minutes.len().saturating_sub(len))
+            .copied()
+            .collect::<Vec<_>>();
+        amounts = mins.iter().copied().fold((0, 0), plus);
+        peak = mins.iter().map(|p| p.0.max(p.1) / 60).max().unwrap_or(0);
+        let step = if n.range == 1 { 1 } else { 30 };
+        series = mins
+            .chunks(step)
+            .map(|slice| {
+                let t = slice.iter().copied().fold((0, 0), plus);
+                let duration = (slice.len() as u64) * 60;
+                (t.0 / duration, t.1 / duration)
+            })
+            .collect();
+        (
+            "Downloaded",
+            "Uploaded",
+            if n.range == 1 { "−1 h" } else { "−24 h" },
+            len / step,
+        )
+    };
+    let format = if n.range == 0 { rate } else { bytes };
+    l.stats([
+        (left, format(amounts.0), BLUE),
+        (right, format(amounts.1), MINT),
+        ("Peak", rate(peak), WHITE),
+    ]);
+    l.plot("Internet", &series, span, start, n.range == 2, false);
+    if !m.iface.is_empty() {
+        l.info("Interface", &m.iface);
+    }
+    if d.cell.usage.is_some() {
+        l.section("Mobile data");
+        let (_, total) = u.period(n.cycle);
+        let cap = (n.cap as u64) << 30;
+        let sub = format!("Today: {}", bytes(u.today));
+        if cap > 0 {
+            l.bar(
+                "This month",
+                &sub,
+                &format!("{} of {} GB", bytes(total), n.cap),
+                (total as f64 / cap as f64, 0.),
+                MINT,
+                Action::Go(Mobile),
+            );
+        } else {
+            l.option(
+                "This month",
+                &bytes(total),
+                &sub,
+                Some(Glyph::Signal),
+                Action::Go(Mobile),
+            );
+        }
+    }
+    l.section("Details");
+    let top = u.flows.first();
+    let hosts = u
+        .flows
+        .iter()
+        .map(|f| &f.host)
+        .collect::<std::collections::BTreeSet<_>>()
+        .len();
+    for (dest, icon, val) in [
+        (Devices, Glyph::Devices, format!("{} online", d.clients)),
+        (
+            Services,
+            Glyph::Globe,
+            top.map(|v| v.app.clone()).unwrap_or_default(),
+        ),
+        (Hosts, Glyph::Info, hosts.to_string()),
+        (Connections, Glyph::Monitor, u.flows.len().to_string()),
+        (
+            Protocols,
+            Glyph::Settings,
+            top.map(|v| v.proto.clone()).unwrap_or_default(),
+        ),
+        (
+            Dns,
+            Glyph::Check,
+            format!("{}/min", u.dns.iter().sum::<u64>()),
+        ),
+        (Limits, Glyph::Settings, String::new()),
+    ] {
+        l.option(dest.title(), &val, "", Some(icon), Action::Go(dest.clone()));
+    }
+}
+fn details(l: &mut Layout, d: &Data, n: &Nav) {
+    use Action::Go;
+    use Page::*;
+    let u = &d.usage;
+    if matches!(n.page, Devices | Services | Hosts | Protocols) {
+        l.buttons(&[
+            ("Now", !n.today, Action::Today(false)),
+            ("Today", n.today, Action::Today(true)),
+        ]);
+    }
+    let fmt = if n.today { bytes } else { rate };
+    match &n.page {
+        Mobile => {
+            let (start, used) = u.period(n.cycle);
+            let cap = (n.cap as u64) << 30;
+            l.stats([
+                ("Today", bytes(u.today), BLUE),
+                ("This month", bytes(used), WHITE),
+                ("Cap", if cap == 0 { "—".into() } else { bytes(cap) }, WHITE),
+            ]);
+            if cap > 0 {
+                let frac = used as f64 / cap as f64;
+                l.bar(
+                    &format!("{:.0}% used", frac * 100.),
+                    "",
+                    &format!("{} left", bytes(cap.saturating_sub(used))),
+                    (frac, 0.),
+                    if frac >= 0.9 {
+                        RED
+                    } else if frac >= 0.8 {
+                        AMBER
+                    } else {
+                        MINT
+                    },
+                    Action::None,
+                );
+            }
+            let series = u
+                .daily
+                .values()
+                .rev()
+                .take(30)
+                .map(|&n| (n, 0))
+                .collect::<Vec<_>>()
+                .into_iter()
+                .rev()
+                .collect::<Vec<_>>();
+            l.plot("Per day", &series, 30, &start, true, true);
+            l.section("Period");
+            l.info("From", &start);
+            l.info("Today", &bytes(u.today));
+            l.link("Settings", "", Go(Limits));
+        }
+        Limits => {
+            l.section("Monthly mobile data cap");
+            for num in [0, 1, 2, 5, 10, 20, 30, 50, 100, 200] {
+                l.radio(
+                    &if num == 0 {
+                        "No cap".into()
+                    } else {
+                        format!("{num} GB")
+                    },
+                    "",
+                    num == n.cap,
+                    Action::Cap(num),
+                );
+            }
+            l.section("The period starts on day");
+            for day in [1, 5, 10, 15, 20, 25, 28] {
+                l.radio(&day.to_string(), "", n.cycle == day, Action::Cycle(day));
+            }
+        }
+        Devices => {
+            let mut rows = u
+                .clients
+                .iter()
+                .filter(|(_, c)| c.online || n.today)
+                .map(|(k, c)| (k, c, if n.today { c.total } else { c.rate }))
+                .collect::<Vec<_>>();
+            rows.sort_by_key(|(_, _, v)| std::cmp::Reverse(sum(*v)));
+            let max = rows.first().map_or(1, |v| sum(v.2).max(1)) as f64;
+            for (key, dev, v) in rows {
+                let count = u.flows.iter().filter(|f| f.client == *key).count();
+                let sub = if key == "Router" {
+                    "own traffic and VPN tunnels".into()
+                } else if n.today {
+                    dev.link.clone()
+                } else {
+                    format!("{} · {} conn.", speeds(v), count)
+                };
+                l.bar(
+                    &dev.name,
+                    &sub,
+                    &fmt(sum(v)),
+                    (v.0 as f64 / max, v.1 as f64 / max),
+                    BLUE,
+                    Go(Device(key.clone())),
+                );
+            }
+            l.note("Blue: download, green: upload.");
+        }
+        Device(key) => {
+            if let Some(c) = u.clients.get(key) {
+                l.heading = c.name.clone();
+                l.stats([
+                    ("Download", rate(c.rate.0), BLUE),
+                    ("Upload", rate(c.rate.1), MINT),
+                    ("Today", bytes(sum(c.total)), WHITE),
+                ]);
+                l.plot(
+                    "Speed",
+                    &c.history.iter().copied().collect::<Vec<_>>(),
+                    60,
+                    "−3 min",
+                    false,
+                    false,
+                );
+                l.section("Device");
+                l.info("Connection", &c.link);
+                l.info("Address", key);
+                l.section("Apps & services");
+                let mut apps = BTreeMap::<&str, Pair>::new();
+                for f in u.flows.iter().filter(|f| f.client == *key) {
+                    let v = apps.entry(&f.app).or_default();
+                    *v = plus(*v, f.rate);
+                }
+                for (app, p) in apps {
+                    l.info(app, &rate(sum(p)));
+                }
+                l.section("Connections");
+                for f in u.flows.iter().filter(|f| f.client == *key).take(80) {
+                    l.entry(
+                        &f.host,
+                        &f.proto,
+                        &rate(sum(f.rate)),
+                        None,
+                        WHITE,
+                        Action::None,
+                    );
+                }
+            } else {
+                l.note("Device offline");
+            }
+        }
+        Connections | Service(_) => {
+            let list = u
+                .flows
+                .iter()
+                .filter(|f| {
+                    if let Service(k) = &n.page {
+                        f.app == *k
+                    } else {
+                        true
+                    }
+                })
+                .collect::<Vec<_>>();
+            let tcp = list.iter().filter(|f| f.transport == "TCP").count();
+            let udp = list.iter().filter(|f| f.transport == "UDP").count();
+            l.stats([
+                ("Total", list.len().to_string(), WHITE),
+                ("TCP", tcp.to_string(), BLUE),
+                ("UDP", udp.to_string(), VIOLET),
+            ]);
+            l.section("Fastest first");
+            for f in list.into_iter().take(160) {
+                l.entry(
+                    &f.host,
+                    &format!("{} · {} · {} s", u.client(&f.client), f.proto, f.age),
+                    &rate(sum(f.rate)),
+                    None,
+                    WHITE,
+                    Action::None,
+                );
+            }
+        }
+        Dns => {
+            l.stats([
+                ("Queries", u.dns.iter().sum::<u64>().to_string(), BLUE),
+                ("Local", u.dns_totals[1].to_string(), MINT),
+                ("Unanswered", u.dns_totals[2].to_string(), WHITE),
+            ]);
+            l.section("DNS queries");
+            l.info("Last minute", &u.dns.iter().sum::<u64>().to_string());
+            l.info("Forwarded", &u.dns_totals[0].to_string());
+            l.info("Local answers", &u.dns_totals[1].to_string());
+            l.info("Unanswered", &u.dns_totals[2].to_string());
+        }
+        Services | Hosts | Protocols => {
+            let mut rows = BTreeMap::<String, (Pair, String)>::new();
+            let mut add = |host: &str, proto: &str, app: &str, client: &str, p: Pair| {
+                let name = match n.page {
+                    Hosts => host,
+                    Services => app,
+                    _ => proto,
+                };
+                let row = rows.entry(name.to_owned()).or_default();
+                row.0 = plus(row.0, p);
+                if row.1.is_empty() {
+                    row.1 = format!("{app} · {}", u.client(client));
+                }
+            };
+            if n.today {
+                for ((h, p, a, c), v) in &u.totals {
+                    add(h, p, a, c, *v);
+                }
+            } else {
+                for f in &u.flows {
+                    add(&f.host, &f.proto, &f.app, &f.client, f.rate);
+                }
+            }
+            let mut sorted = rows.into_iter().collect::<Vec<_>>();
+            sorted.sort_by_key(|v| std::cmp::Reverse(sum(v.1 .0)));
+            let total = sorted.iter().map(|v| sum(v.1 .0)).sum::<u64>().max(1);
+            if n.page == Services {
+                let mut types = BTreeMap::<&str, u64>::new();
+                for (name, (v, _)) in &sorted {
+                    let category = match name.as_str() {
+                        "YouTube" | "Netflix" => "Video",
+                        "Instagram" => "Social",
+                        "ChatGPT" => "AI",
+                        "GitHub" | "SSH" => "Work",
+                        "SIP" | "IMAPS" | "SMTP" => "Messaging",
+                        "HTTPS" | "HTTP" | "QUIC" => "Web",
+                        "DNS" | "NTP" => "Infrastructure",
+                        _ => "Other",
+                    };
+                    *types.entry(category).or_default() += sum(*v);
+                }
+                l.section("Categories");
+                let mut cats = types.into_iter().collect::<Vec<_>>();
+                cats.sort_by_key(|v| std::cmp::Reverse(v.1));
+                for (k, v) in cats {
+                    let frac = v as f64 / total as f64;
+                    l.bar(
+                        k,
+                        &fmt(v),
+                        &format!("{:.0}%", frac * 100.),
+                        (frac, 0.),
+                        match k {
+                            "Video" => RED,
+                            "AI" => 0xffc40a,
+                            "Work" => 0x5ac8fa,
+                            "Messaging" => MINT,
+                            _ => BLUE,
+                        },
+                        Action::None,
+                    );
+                }
+                l.section("Apps & services");
+            }
+            if sorted.is_empty() {
+                l.note("No traffic yet");
+            }
+            for (name, (p, sub)) in sorted.into_iter().take(160) {
+                if n.page == Hosts {
+                    l.entry(&name, &sub, &fmt(sum(p)), None, WHITE, Action::None);
+                } else {
+                    l.bar(
+                        &name,
+                        "",
+                        &fmt(sum(p)),
+                        (sum(p) as f64 / total as f64, 0.),
+                        BLUE,
+                        if n.page == Services {
+                            Go(Service(name.clone()))
+                        } else {
+                            Action::None
+                        },
+                    );
+                }
+            }
+        }
+        _ => (),
+    }
+}
+
+fn keypad(l: &mut Layout, n: &Nav) {
+    let center = |label: &str, y: i32, size: i32| Tile {
+        py: y,
+        fraction: size,
+        ..tile(Kind::Center, label, 30)
+    };
+    if n.page == Page::Pin {
+        l.put(center("Enter passcode", 20, 18), Action::None);
+        let step = (198 / n.pin_len.max(1) as i32).min(22);
+        for i in 0..n.pin_len {
+            l.put(
+                Tile {
+                    px: 114 + (2 * i as i32 + 1 - n.pin_len as i32) * step / 2,
+                    py: 64,
+                    wide: 12,
+                    active: i < n.field.len(),
+                    ..tile(Kind::PinDot, "", 12)
+                },
+                Action::None,
+            );
+        }
+        for (i, k) in [
+            "1", "2", "3", "4", "5", "6", "7", "8", "9", "Cancel", "0", "⌫",
+        ]
+        .iter()
+        .enumerate()
+        {
+            let a = match i {
+                9 => Action::Back,
+                11 => Action::Key("erase".into()),
+                _ => Action::Key(k.to_string()),
+            };
+            l.put(
+                Tile {
+                    px: 12 + i as i32 % 3 * 76,
+                    py: 118 + i as i32 / 3 * 48,
+                    wide: 64,
+                    fraction: 15,
+                    ..tile(if i == 9 { Kind::Center } else { Kind::Dial }, k, 42)
+                },
+                a,
+            );
+        }
+        return;
+    }
+    let Page::Keyboard(ssid) = &n.page else {
+        return;
+    };
+    l.put(
+        Tile {
+            tint: color(MUTED),
+            ..tile(Kind::Note, &format!("Wi-Fi: {ssid}"), 23)
+        },
+        Action::None,
+    );
+    let text = if n.visible {
+        n.field.clone()
+    } else {
+        "•".repeat(n.field.len())
+    };
+    l.put(
+        Tile {
+            py: 24,
+            px: 6,
+            wide: 228,
+            value: if n.visible { "Hide" } else { "Show" }.into(),
+            ..tile(Kind::Field, &text, 34)
+        },
+        Action::Key("show".into()),
+    );
+    let rows = if n.symbols {
+        ["1234567890", "!@#$%^&*()", "-_=+[]{};", "/?:,~<>"]
+    } else {
+        ["1234567890", "qwertyuiop", "asdfghjkl", "zxcvbnm"]
+    };
+    for (r, row) in rows.iter().enumerate() {
+        let w = 23;
+        for (i, c) in row.chars().enumerate() {
+            let label = if n.upper { c.to_ascii_uppercase() } else { c }.to_string();
+            l.put(
+                Tile {
+                    px: [7, 7, 18, 41][r] + w * i as i32,
+                    py: 64 + 42 * r as i32,
+                    wide: 19,
+                    ..tile(Kind::Key, &label, 38)
+                },
+                Action::Key(label),
+            );
+        }
+    }
+    for (x, y, w, label, key) in [
+        (3, 190, 34, "⇧", "shift"),
+        (202, 190, 34, "⌫", "erase"),
+        (3, 232, 42, if n.symbols { "abc" } else { "123" }, "symbols"),
+        (49, 232, 105, "space", " "),
+        (158, 232, 19, ".", "."),
+        (181, 232, 56, "Join", "join"),
+    ] {
+        let action = if key == "join" {
+            if n.field.len() >= 8 {
+                Action::Ask(Change::Join(ssid.clone()))
+            } else {
+                Action::None
+            }
+        } else {
+            Action::Key(key.into())
+        };
+        l.put(
+            Tile {
+                px: x,
+                py: y,
+                wide: w,
+                active: key != " ",
+                fraction: 13,
+                tint: color(if key == "join" && n.field.len() >= 8 {
+                    BLUE
+                } else {
+                    DARK
+                }),
+                ..tile(Kind::Key, label, 38)
+            },
+            action,
+        );
+    }
+}
+fn wifi_page(l: &mut Layout, d: &Data, n: &Nav) {
+    l.note("The router takes the internet from\nthe network you join, in place of the\nSIM. Its own Wi-Fi stays as it is.");
+    l.option(
+        if n.scanning {
+            "Searching…"
+        } else {
+            "Search again"
+        },
+        "",
+        "",
+        Some(Glyph::Globe),
+        Action::Scan,
+    );
+    l.section(&format!("Networks: {}", n.nets.len()));
+    for net in &n.nets {
+        let current = net.ssid == d.wifi.repeater;
+        let prefix = if net.saved {
+            "saved · "
+        } else if !net.encrypted {
+            "open · "
+        } else if net.enterprise {
+            "enterprise · "
+        } else {
+            ""
+        };
+        let a = if current || net.enterprise {
+            Action::None
+        } else if net.encrypted && !net.saved {
+            Action::Go(Page::Keyboard(net.ssid.clone()))
+        } else {
+            Action::Ask(Change::Join(net.ssid.clone()))
+        };
+        l.entry(
+            &net.ssid,
+            &format!("{prefix}{} GHz", net.band),
+            if current { "Current" } else { "" },
+            Some(Glyph::Wifi),
+            if current { BLUE } else { MUTED },
+            a,
+        );
+    }
+}
+fn inbox(l: &mut Layout, d: &Data) {
+    let p = &d.phone;
+    if p.unread > 0 {
+        l.option(
+            "Mark all read",
+            &format!("{} new", p.unread),
+            "",
+            Some(Glyph::Check),
+            Action::Ask(Change::ReadAll),
+        );
+        l.tiles.last_mut().unwrap().tint = color(BLUE);
+    }
+    if p.records.is_empty() {
+        l.note(if p.sms_ok {
+            "No messages"
+        } else {
+            "Loading…"
+        });
+    }
+    for sent in [false, true] {
+        let rows = p
+            .records
+            .iter()
+            .filter(|r| r.sent == sent)
+            .collect::<Vec<_>>();
+        if rows.is_empty() {
+            continue;
+        }
+        l.section(&format!(
+            "{} ({})",
+            if sent { "Sent" } else { "Received" },
+            rows.len()
+        ));
+        for r in rows {
+            let stamp = r.item.stamp;
+            let fmt = if local_time(stamp, "%F") == d.usage.today_key {
+                "%H:%M"
+            } else {
+                "%d.%m %H:%M"
+            };
+            l.entry(
+                &r.item.who,
+                &r.item.body.replace(['\r', '\n'], " "),
+                &local_time(stamp, fmt),
+                r.unread.then_some(Glyph::Dot),
+                BLUE,
+                Action::Go(Page::Message(r.clone())),
+            );
+        }
+    }
+}
+fn translate(s: &str) -> &str {
+    match s {
+        "Settings" => "Настройки",
+        "Language" => "Язык",
+        "As in web UI" => "Как в админке",
+        "About" => "О программе",
+        "Apps" => "Приложения",
+        "Power" => "Питание",
+        "Network" => "Сеть",
+        "Devices" => "Устройства",
+        "Carrier" => "Оператор",
+        "Cellular" => "Сотовая связь",
+        "Airplane mode" => "Авиарежим",
+        "Signal" => "Сигнал",
+        "Bands" => "Диапазоны",
+        "Speed" => "Скорость",
+        "Internet" => "Интернет",
+        "Interface" => "Интерфейс",
+        "Traffic" => "Трафик",
+        "Download" => "Загрузка",
+        "Upload" => "Отдача",
+        "Live" => "Сейчас",
+        "Today" => "Сегодня",
+        "Peak" => "Пик",
+        "Now" => "Сейчас",
+        "1 hour" => "1 час",
+        "24 hours" => "24 часа",
+        "Mobile data" => "Мобильные данные",
+        "Details" => "Подробности",
+        "Apps & services" => "Приложения",
+        "Connections" => "Соединения",
+        "Hosts" => "Хосты",
+        "Protocols" => "Протоколы",
+        "Temperature" => "Температура",
+        "Uptime" => "Время работы",
+        "Firmware" => "Прошивка",
+        "Wi-Fi networks" => "Сети Wi-Fi",
+        "Router" => "Роутер",
+        "Calls" => "Звонки",
+        "No messages" => "Нет сообщений",
+        "Message" => "Сообщение",
+        "Cancel" => "Отмена",
+        "Delete" => "Удалить",
+        "Power off" => "Выключить",
+        "Reboot" => "Перезагрузить",
+        "Search again" => "Искать снова",
+        "Disconnect" => "Отключиться",
+        "Internet over Wi-Fi" => "Интернет по Wi-Fi",
+        "Not installed" => "Не установлено",
+        "From" => "От",
+        "Date" => "Дата",
+        _ => s,
     }
 }
 
 pub fn layout(nav: &mut Nav, d: &Data) -> Layout {
     use Action::{Ask, Go, None as Inert};
     use Page::*;
-    let mut l = Layout::default();
-    let c = &d.cell;
-    let m = &d.meter;
     let ts = &d.ts;
     let oc = &d.oc;
-    let (rx, tx) = m.rates();
-    match &nav.page {
-        Home => {
-            let carrier = if c.carrier.is_empty() {
-                "Cellular"
+    let overlay = matches!(nav.page, Power | Confirm(_) | Notification);
+    let background = if overlay {
+        nav.stack
+            .iter()
+            .rev()
+            .find(|(p, _)| !matches!(p, Power | Confirm(_) | Notification))
+            .cloned()
+            .unwrap_or_default()
+    } else {
+        (nav.page.clone(), nav.offset)
+    };
+    let page = &background.0;
+    let header = page.header();
+    let mut l = Layout {
+        header,
+        y: 4,
+        heading: page.title().into(),
+        locked: *page == Lock,
+        ru: nav.lang == 2 || nav.lang == 0 && d.web_ru,
+        ..Layout::default()
+    };
+    match page {
+        Home => home(&mut l, d, nav),
+        Sim => network(&mut l, d),
+        Monitor => traffic(&mut l, d, nav),
+        Mobile | Devices | Device(_) | Services | Service(_) | Hosts | Connections | Protocols
+        | Dns | Limits => {
+            if overlay {
+                let parent = std::mem::replace(&mut nav.page, page.clone());
+                details(&mut l, d, nav);
+                nav.page = parent;
             } else {
-                &c.carrier
-            };
-            let band = if c.bands.is_empty() {
-                "No signal"
-            } else {
-                &c.bands
-            };
-            let ty = if c.network.is_empty() {
-                String::new()
-            } else {
-                format!(" · {}", c.network)
-            };
-            let sim = if c.slot > 0 {
-                format!("SIM {}  ·  {band}", c.slot)
-            } else {
-                "No active SIM".into()
-            };
-            l.hero(
-                &format!("{carrier}{ty}"),
-                &sim,
-                Glyph::Signal,
-                BLUE,
-                Go(Sim),
-            );
-            let total = c
-                .usage
-                .map_or_else(|| "Traffic".into(), |n| format!("Traffic · {}", bytes(n)));
-            l.hero(
-                &total,
-                &format!("↓ {}   ↑ {} bit/s", rate(rx), rate(tx)),
-                Glyph::Monitor,
-                VIOLET,
-                Go(Monitor),
-            );
-            l.grid(&[Tail, Clash, Phone, Wifi, Settings, Power], 71, None);
-        }
-        Pages => {
-            l.section("Jump to page");
-            l.grid(&SHORTCUTS, 115, nav.stack.last().map(|p| &p.0));
-        }
-        Sim => {
-            l.hero(
-                show(&c.carrier),
-                &format!("{}   {}", c.network, c.bands),
-                Glyph::Sim,
-                BLUE,
-                Inert,
-            );
-            if matches!(c.slot, 1 | 2) {
-                l.buttons(&[
-                    (
-                        "SIM 1",
-                        c.slot == 1,
-                        if c.slot == 1 {
-                            Inert
-                        } else {
-                            Ask(Change::Sim(1))
-                        },
-                    ),
-                    (
-                        "SIM 2 / eSIM",
-                        c.slot == 2,
-                        if c.slot == 2 {
-                            Inert
-                        } else {
-                            Ask(Change::Sim(2))
-                        },
-                    ),
-                ]);
-                if let Some(on) = c.data {
-                    l.toggle("Mobile data", "", on, Change::Data(c.slot, !on));
-                }
-            }
-            l.info("RSRP / SINR", &c.quality);
-            l.info("SIM usage", &c.usage.map(bytes).unwrap_or_default());
-            l.info("IMS", &title(&d.phone.state));
-            if let Some(on) = c.airplane {
-                l.toggle("Airplane mode", "", on, Change::Airplane(!on));
-            }
-            if let Some(on) = c.roaming {
-                l.toggle("Data roaming", "", on, Change::Roam(c.slot, !on));
+                details(&mut l, d, nav);
             }
         }
-        Monitor => {
-            l.row(
-                Tile {
-                    sub: format!("↑ {}bit/s", rate(tx)).into(),
-                    value: format!("Live  ·  {}", show(&m.iface)).into(),
-                    ..tile(Kind::Chart, &format!("↓ {}bit/s", rate(rx)), 117)
+        Wifi => wifi_page(&mut l, d, nav),
+        Keyboard(_) | Pin => {
+            l.y = 0;
+            if overlay {
+                let parent = std::mem::replace(&mut nav.page, page.clone());
+                keypad(&mut l, nav);
+                nav.page = parent;
+            } else {
+                keypad(&mut l, nav);
+            }
+        }
+        Settings => {
+            l.section("Language");
+            l.radio(
+                "As in web UI",
+                if d.web_ru {
+                    "Русский"
+                } else {
+                    "English"
                 },
-                Inert,
+                nav.lang == 0,
+                Action::Lang(0),
             );
-            l.info("CPU", &m.cpu.map(|n| format!("{n}%")).unwrap_or_default());
-            l.info("Memory", &m.ram);
-            l.info(
-                "SoC temp",
-                &m.temp.map(|n| format!("{n} °C")).unwrap_or_default(),
-            );
-            l.info("Uptime", &m.uptime);
+            l.radio("English", "", nav.lang == 1, Action::Lang(1));
+            l.radio("Русский", "", nav.lang == 2, Action::Lang(2));
+            if l.ru {
+                l.note("Приложения сменят язык, как\nтолько ответят, через\nсекунду-две.");
+            } else {
+                l.note("Apps will switch languages when they next reply, in a few seconds.");
+            }
+            l.section("About");
+            l.info("Mudi Slint", env!("CARGO_PKG_VERSION"));
+            l.info("Apps", "4");
+            l.note("Traffic, Tailscale, OpenClash, Calls");
+            for p in [Tail, Clash, Phone] {
+                l.link(p.title(), "", Go(p.clone()));
+            }
+        }
+        Sms => inbox(&mut l, d),
+        Message(msg) => {
+            l.info(if msg.sent { "To" } else { "From" }, &msg.item.who);
+            l.info("Date", &local_time(msg.item.stamp, "%d.%m.%Y %H:%M"));
+            l.section("Message");
+            l.text(&msg.item.body, WHITE);
+            if !msg.id.is_empty() {
+                l.button("Delete", RED, Ask(Change::Delete(msg.clone())));
+            }
+        }
+        Phone => {
+            let rows = d.phone.calls();
+            l.info("VoLTE", show(&d.phone.state));
+            l.section(&format!("Recent calls ({})", rows.len()));
+            if rows.is_empty() {
+                l.note("No recent calls");
+            }
+            for e in rows {
+                l.entry(
+                    &e.who,
+                    &e.label,
+                    &local_time(e.stamp, "%d.%m %H:%M"),
+                    Some(Glyph::Call),
+                    if e.label == "Missed" { RED } else { MINT },
+                    Go(Detail(e.clone())),
+                );
+            }
+        }
+        Detail(e) => {
+            l.info("Number", &e.who);
+            l.info("Type", &e.label);
+            l.info("Date", &local_time(e.stamp, "%d.%m.%Y %H:%M"));
+            if !e.body.is_empty() {
+                l.text(&e.body, WHITE);
+            }
         }
         Tail => {
             let active = ts.state == "Connected";
@@ -632,166 +1758,68 @@ pub fn layout(nav: &mut Nav, d: &Data) -> Layout {
                 l.note("Group no longer available.");
             }
         }
-        Phone => {
-            let calls = d.phone.calls();
-            l.buttons(&[
-                ("Calls", !nav.sms, Action::Tab(false)),
-                ("SMS", nav.sms, Action::Tab(true)),
-            ]);
-            let list = if nav.sms { &d.phone.sms } else { &calls };
-            if list.is_empty() {
-                l.note(if nav.sms && !d.phone.sms_ok {
-                    "SMS unavailable"
-                } else if nav.sms {
-                    "No messages"
-                } else {
-                    "No recent calls"
-                });
-            }
-            for e in list {
-                let (symbol, tint) = if nav.sms {
-                    (Glyph::Messages, BLUE)
-                } else {
-                    (Glyph::Call, if e.label == "Missed" { RED } else { MINT })
+        Lock | Confirm(_) | Power | Notification => (),
+    }
+    l.limit = (l.y + 4 - (320 - header)).max(0);
+    nav.offset = nav.offset.clamp(0, l.limit);
+    if overlay {
+        nav.offset = background.1.clamp(0, l.limit);
+        match &nav.page {
+            Power => l.dialog(
+                "Power",
+                "",
+                &[
+                    ("Power off", RED, Ask(Change::PowerOff)),
+                    ("Reboot", BLUE, Ask(Change::Reboot)),
+                    ("Cancel", DARK, Action::Back),
+                ],
+                false,
+            ),
+            Confirm(c) => {
+                let (title, yes, danger) = match c {
+                    Change::PowerOff => ("Power off?", "Power off", true),
+                    Change::Reboot => ("Reboot?", "Reboot", false),
+                    Change::Delete(_) => ("Delete message?", "Delete", true),
+                    Change::Join(_) => ("Join network?", "Join", false),
+                    _ => ("Confirm", "OK", false),
                 };
-                let sub = format!("{} · {}", e.label, local_time(e.stamp, "%b %d  %H:%M"));
-                l.row(
-                    Tile {
-                        symbol,
-                        tint: color(tint),
-                        sub: sub.into(),
-                        arrow: true,
-                        ..tile(Kind::Entry, &e.who, 51)
-                    },
-                    Go(Detail(e.clone())),
+                l.dialog(
+                    title,
+                    &c.prompt(),
+                    &[
+                        (
+                            yes,
+                            if danger { RED } else { BLUE },
+                            Action::Apply(c.clone()),
+                        ),
+                        ("Cancel", DARK, Action::Back),
+                    ],
+                    false,
                 );
             }
-        }
-        Detail(e) => {
-            l.note(&e.who);
-            l.info("Type", &e.label);
-            l.info("Time", &local_time(e.stamp, "%b %d  %H:%M"));
-            if !e.body.is_empty() {
-                l.note(&e.body);
-            }
-        }
-        Wifi => {
-            l.hero(
-                "Repeater",
-                if d.wifi.repeater.is_empty() {
-                    "Not connected"
-                } else {
-                    &d.wifi.repeater
-                },
-                Glyph::Wifi,
-                BLUE,
-                Inert,
-            );
-            l.info("Address", &d.wifi.ip);
-            l.section("Access points");
-            for (i, (_, name)) in BANDS.iter().enumerate() {
-                if let Some(on) = d.wifi.radio[i] {
-                    l.toggle(name, "", on, Change::Radio(i, !on));
-                } else {
-                    l.info(name, "Unavailable");
-                }
-            }
-        }
-        Vpn => {
-            let w = &d.wg;
-            if w.rule.is_empty() {
-                l.note("Configure a single WireGuard policy in the web UI to enable switching.");
-            } else if !w.selected.is_empty() {
-                l.link(
-                    "Disconnect",
-                    if w.online {
-                        "Connected"
-                    } else {
-                        "Connecting or offline"
-                    },
-                    Ask(Change::Vpn(String::new(), String::new())),
-                );
-            }
-            l.section("Configured peers");
-            if w.peers.is_empty() {
-                l.note("No WireGuard peers configured.");
-            }
-            for (id, name) in &w.peers {
-                let current = *id == w.selected;
-                l.link(
-                    name,
-                    if current { "Selected" } else { "" },
-                    if current || w.rule.is_empty() {
-                        Inert
-                    } else {
-                        Ask(Change::Vpn(id.clone(), name.clone()))
-                    },
-                );
-            }
-        }
-        Settings => {
-            l.section("Brightness");
-            l.buttons(&[25, 50, 80, 100].map(|p| {
-                (
-                    match p {
-                        25 => "25%",
-                        50 => "50%",
-                        80 => "80%",
-                        _ => "100%",
-                    },
-                    nav.brightness == p,
-                    Action::Bright(p),
-                )
-            }));
-            l.section("Sleep after");
-            l.buttons(&[
-                ("30 s", nav.timeout == 30, Action::Timeout(30)),
-                ("1 min", nav.timeout == 60, Action::Timeout(60)),
-                ("5 min", nav.timeout == 300, Action::Timeout(300)),
-            ]);
-            l.link("WireGuard", "", Go(Vpn));
-            l.link("Power", "", Go(Power));
-        }
-        Power => {
-            l.hero(
-                "Sleep display",
-                "Power button to wake",
-                Glyph::Power,
-                BLUE,
-                Action::Sleep,
-            );
-            l.section("Router");
-            l.hero(
-                "Restart",
-                "Disconnects all clients",
-                Glyph::Power,
-                AMBER,
-                Ask(Change::Reboot),
-            );
-            l.hero(
-                "Power off",
-                "Shut down the router",
-                Glyph::Power,
-                RED,
-                Ask(Change::PowerOff),
-            );
-        }
-        Confirm(change) => {
-            l.hero(
-                "Apply change?",
-                "Check before continuing",
-                Glyph::Settings,
-                AMBER,
-                Inert,
-            );
-            l.note(&change.prompt());
-            l.buttons(&[
-                ("Cancel", false, Action::Back),
-                ("Confirm", true, Action::Apply(change.clone())),
-            ]);
+            Notification => l.dialog(
+                "Missed call",
+                "1 new",
+                &[("Open", BLUE, Go(Phone)), ("OK", DARK, Action::Back)],
+                true,
+            ),
+            _ => (),
         }
     }
-    l.limit = (l.y - VIEWPORT).max(0);
-    nav.offset = nav.offset.clamp(0, l.limit);
+    if l.ru {
+        if !matches!(page, Message(_) | Device(_) | Service(_)) {
+            l.heading = translate(&l.heading).to_owned();
+        }
+        l.modal = translate(&l.modal).to_owned();
+        for t in l.tiles.iter_mut().chain(&mut l.overlay) {
+            // Only translate UI labels, never passwords, messages, SSIDs or peer names.
+            if !matches!(
+                t.kind,
+                Kind::Field | Kind::Entry | Kind::Bar | Kind::Note | Kind::Key
+            ) {
+                t.title = translate(t.title.as_str()).into();
+            }
+        }
+    }
     l
 }

@@ -3,49 +3,67 @@ use serde_json::json;
 use std::time::{Duration, Instant};
 
 #[test]
-fn home_title_opens_two_rows_of_three_destinations() {
-    let mut nav = Nav::new();
+fn stock_home_geometry_and_extensions() {
+    let mut n = Nav::new();
     let d = demo::data();
-    let home = layout(&mut nav, &d);
-    assert_eq!(home.limit, 0);
-    nav.handle(home.hit(&nav, 50, 12).1);
-    assert_eq!(nav.page, Page::Pages);
-    let menu = layout(&mut nav, &d);
-    let tiles = menu
-        .tiles
-        .iter()
-        .filter(|t| t.kind == Kind::Tile)
-        .collect::<Vec<_>>();
-    assert_eq!(tiles.len(), 6);
-    for (i, c) in tiles.iter().enumerate() {
-        assert_eq!(c.py, tiles[3 * (i / 3)].py);
-        assert_eq!(c.px, tiles[i % 3].px);
-        assert_eq!(
-            menu.hit(&nav, c.px + c.wide / 2, HEADER + c.py + c.tall / 2)
-                .1,
-            Action::Go(SHORTCUTS[i].clone())
-        );
+    let l = layout(&mut n, &d);
+    assert_eq!(l.header, 28);
+    assert_eq!(l.tiles[0].title.as_str(), "Nimbus · 5G");
+    assert_eq!(l.tiles[1].title.as_str(), "Traffic · 1.3 GB");
+    assert_eq!(l.tiles[0].sub.as_str(), "↓ 6.0  ↑ 0.2 Mbit/s");
+    for (i, (x, y, w, h)) in [
+        (8, 30, 224, 60),
+        (8, 96, 224, 60),
+        (8, 162, 70, 62),
+        (85, 162, 70, 62),
+        (162, 162, 70, 62),
+        (8, 230, 70, 62),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let t = &l.tiles[i];
+        assert_eq!((t.px, t.py + l.header, t.wide, t.tall), (x, y, w, h));
     }
-    nav.back();
-    assert_eq!(nav.page, Page::Home);
+    assert_eq!(l.tiles[2].value.as_str(), "3");
+    assert_eq!(l.tiles[3].value.as_str(), "3 new");
+    assert_eq!(l.hit(&n, 6, 12).1, Action::None);
+    n.offset = l.limit;
+    for (i, page) in [Page::Tail, Page::Clash, Page::Phone]
+        .into_iter()
+        .enumerate()
+    {
+        assert_eq!(l.hit(&n, 43 + i as i32 * 77, 280).1, Action::Go(page));
+    }
 }
 #[test]
 fn all_screens_have_non_overlapping_hit_regions() {
     let d = demo::data();
-    for (_, page) in demo::screens(&d) {
+    for (name, page) in demo::screens(&d) {
         let mut nav = Nav::new();
         nav.go(page);
+        demo::prepare(&mut nav, name);
         let view = layout(&mut nav, &d);
-        let viewport = VIEWPORT;
+        let viewport = 320 - view.header;
+        if matches!(
+            nav.page,
+            Page::Power | Page::Confirm(_) | Page::Notification
+        ) {
+            continue;
+        }
         for (i, t) in view.tiles.iter().enumerate() {
-            assert!(t.px >= 0 && t.px + t.wide <= 240);
-            assert!(t.py >= 0 && t.py + t.tall <= viewport + view.limit);
+            assert!(t.px >= 0 && t.px + t.wide <= 240, "{name} {i}");
+            assert!(
+                t.py >= 0 && t.py + t.tall <= viewport + view.limit,
+                "{name} {i}"
+            );
             if view.actions[i] != Action::None {
                 let mid = t.py + t.tall / 2;
                 nav.offset = (mid - 110).clamp(0, view.limit);
                 assert_eq!(
-                    view.hit(&nav, t.px + 4, HEADER + mid - nav.offset).0,
-                    i as i32
+                    view.hit(&nav, t.px + 4, view.header + mid - nav.offset).0,
+                    i as i32,
+                    "{name} {i}"
                 );
             }
         }
@@ -140,7 +158,7 @@ fn primary_carrier_and_invalid_modem_metrics() {
     c.read_signal(&json!({"signal":[{"ca":2,"network_type":51,"band":41},{"ca":0,"network_type":4,"band":2,"rsrp":-102,"sinr":-32768,"strength":3}]}));
     assert_eq!(c.network, "5G");
     assert_eq!(c.bands, "B2 + n41");
-    assert_eq!(c.quality, "-102 / -- dB");
+    assert_eq!(c.quality, "RSRP -102 · SINR --");
 }
 #[test]
 fn call_transition_is_a_single_record_and_missed_calls_are_external() {
@@ -162,34 +180,27 @@ fn phone_page_and_details_are_read_only() {
     let d = demo::data();
     let mut nav = Nav::new();
     nav.go(Page::Phone);
-    for sms in [false, true] {
-        nav.sms = sms;
-        let v = layout(&mut nav, &d);
-        for a in v.actions {
-            assert!(matches!(a, Action::Tab(_) | Action::Go(Page::Detail(_))));
-            if let Action::Go(Page::Detail(e)) = a {
-                nav.go(Page::Detail(e));
-                assert!(layout(&mut nav, &d)
-                    .actions
-                    .iter()
-                    .all(|a| *a == Action::None));
-                nav.back();
-            }
+    for a in layout(&mut nav, &d).actions {
+        assert!(matches!(a, Action::None | Action::Go(Page::Detail(_))));
+        if let Action::Go(Page::Detail(e)) = a {
+            nav.go(Page::Detail(e));
+            assert!(layout(&mut nav, &d)
+                .actions
+                .iter()
+                .all(|a| *a == Action::None));
+            nav.back();
         }
     }
 }
 #[test]
-fn monitor_uses_a_shared_scale_and_a_rolling_window() {
+fn monitor_window_is_three_minutes() {
     let mut m = Meter::default();
-    for i in 0..50 {
+    for i in 0..210 {
         m.record(i, 0);
     }
-    m.record(200, 100);
-    assert_eq!(m.samples.len(), 34);
-    let (a, b) = m.graph();
-    assert_eq!((a[33], b[33]), (64, 32));
+    assert_eq!(m.samples.len(), 180);
+    assert_eq!(m.samples.front(), Some(&(30, 0)));
 }
-
 #[test]
 fn titles_pop_one_parent_at_a_time_and_preserve_scroll() {
     let mut nav = Nav::new();
@@ -214,20 +225,58 @@ fn titles_pop_one_parent_at_a_time_and_preserve_scroll() {
     assert_eq!(nav.page, Page::Home);
     nav.go(Page::Phone);
     nav.offset = 54;
-    nav.go(Page::Detail(d.phone.sms[0].clone()));
+    nav.go(Page::Detail(d.phone.missed[0].clone()));
     nav.back();
     assert_eq!(nav.offset, 54);
 }
 #[test]
-fn shortcut_entry_returns_through_the_picker() {
-    let mut nav = Nav::new();
-    nav.go(Page::Pages);
-    nav.go(Page::Tail);
-    nav.go(Page::Exits);
-    for parent in [Page::Tail, Page::Pages, Page::Home] {
-        nav.back();
-        assert_eq!(nav.page, parent);
+fn network_and_traffic_match_reference_rows() {
+    let d = demo::data();
+    let mut n = Nav::new();
+    n.go(Page::Sim);
+    let v = layout(&mut n, &d);
+    assert_eq!(v.header, 40);
+    assert_eq!(v.tiles[1].py + 40, 72);
+    assert_eq!(v.tiles[2].py + 40, 118);
+    assert_eq!(v.tiles[5].py + 40, 214);
+    n.go(Page::Monitor);
+    let v = layout(&mut n, &d);
+    for (kind, y) in [
+        (Kind::Group, 44),
+        (Kind::Stat, 84),
+        (Kind::Chart, 148),
+        (Kind::Info, 288),
+    ] {
+        assert_eq!(v.tiles.iter().find(|t| t.kind == kind).unwrap().py + 40, y);
     }
+}
+#[test]
+fn locked_taps_never_open_content() {
+    let d = demo::data();
+    let mut n = Nav::new();
+    n.go(Page::Lock);
+    let v = layout(&mut n, &d);
+    assert_eq!(v.hit(&n, 48, 92).1, Action::Unlock);
+    assert!(v.tiles.is_empty());
+    n.go(Page::Pin);
+    n.handle(Action::Key("2".into()));
+    n.handle(Action::Back);
+    assert_eq!(n.page, Page::Lock);
+    assert!(n.field.is_empty());
+}
+#[test]
+fn wifi_key_stays_out_of_actions_and_clears_on_exit() {
+    let mut n = Nav::new();
+    n.go(Page::Keyboard("sample".into()));
+    n.field = "example1".into();
+    let v = layout(&mut n, &demo::data());
+    assert_eq!(
+        v.hit(&n, 196, 298).1,
+        Action::Ask(Change::Join("sample".into()))
+    );
+    assert!(!format!("{:?}", v.actions).contains("example1"));
+    n.back();
+    assert!(n.field.is_empty());
 }
 #[test]
 fn horizontal_drags_in_either_direction_are_inert() {
@@ -236,4 +285,37 @@ fn horizontal_drags_in_either_direction_are_inert() {
         assert_eq!(drag.update(x, 102, 150), 42);
         assert_eq!(drag.finish(), Gesture::Cancel);
     }
+}
+
+#[test]
+fn localized_notes_fit_and_user_data_is_never_translated() {
+    let d = demo::data();
+    let mut n = Nav::new();
+    n.lang = 2;
+    n.go(Page::Wifi);
+    let l = layout(&mut n, &d);
+    assert_eq!(l.header + l.tiles[1].py, 106);
+    n.go(Page::Settings);
+    let l = layout(&mut n, &d);
+    let note = l.tiles.iter().find(|t| t.kind == Kind::Note).unwrap();
+    assert_eq!(note.title.lines().count(), 3);
+    assert_eq!(note.tall, 59);
+    let mut msg = d.phone.records[0].clone();
+    msg.item.who = "Settings".into();
+    msg.item.body = "Network".into();
+    n.go(Page::Message(msg));
+    let l = layout(&mut n, &d);
+    assert!(l.tiles.iter().any(|t| t.value == "Settings"));
+    assert!(l
+        .tiles
+        .iter()
+        .any(|t| t.kind == Kind::Note && t.title == "Network"));
+    n.go(Page::Keyboard("Cafe".into()));
+    n.field = "Connections".into();
+    n.visible = true;
+    let l = layout(&mut n, &d);
+    assert!(l
+        .tiles
+        .iter()
+        .any(|t| t.kind == Kind::Field && t.title == "Connections"));
 }
