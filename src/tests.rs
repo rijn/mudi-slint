@@ -372,9 +372,16 @@ fn network_and_traffic_match_reference_rows() {
     n.go(Page::Sim);
     let v = layout(&mut n, &d);
     assert_eq!(v.header, 40);
-    assert_eq!(v.tiles[1].py + 40, 72);
-    assert_eq!(v.tiles[2].py + 40, 118);
-    assert_eq!(v.tiles[5].py + 40, 214);
+    let first = v
+        .tiles
+        .iter()
+        .position(|t| t.kind == Kind::Section && t.title == "Cellular")
+        .unwrap();
+    let rows = &v.tiles[first..];
+    assert_eq!(rows[0].py + 40, 275);
+    assert_eq!(rows[1].py - rows[0].py, 28);
+    assert_eq!(rows[2].py - rows[0].py, 74);
+    assert_eq!(rows[5].py - rows[0].py, 170);
     n.go(Page::Monitor);
     let v = layout(&mut n, &d);
     for (kind, y) in [
@@ -399,6 +406,26 @@ fn locked_taps_never_open_content() {
     n.handle(Action::Back);
     assert_eq!(n.page, Page::Lock);
     assert!(n.field.is_empty());
+}
+#[test]
+fn pin_pad_submits_only_after_four_taps_and_clears_on_unlock() {
+    let d = demo::data();
+    let mut n = Nav::new();
+    n.go(Page::Lock);
+    n.go(Page::Pin);
+    let v = layout(&mut n, &d);
+    for (i, (x, y)) in [(120, 282), (120, 282), (44, 186), (120, 138)]
+        .into_iter()
+        .enumerate()
+    {
+        let action = v.hit(&n, x, y).1;
+        assert_eq!(n.handle(action), (i == 3).then_some(Action::Unlock));
+    }
+    assert_eq!(n.field, "0042");
+    assert_eq!(n.page, Page::Pin);
+    n.go(Page::Home);
+    assert!(n.field.is_empty());
+    assert!(n.stack.is_empty());
 }
 #[test]
 fn wifi_key_stays_out_of_actions_and_clears_on_exit() {
@@ -454,4 +481,156 @@ fn localized_notes_fit_and_user_data_is_never_translated() {
         .tiles
         .iter()
         .any(|t| t.kind == Kind::Field && t.title == "Connections"));
+}
+#[test]
+fn network_map_opens_details_and_returns_without_changing_any_links() {
+    use crate::topology::Uplink;
+    let d = demo::data();
+    let mut n = Nav::new();
+    n.go(Page::Sim);
+    for (x, y, page) in [
+        (195, 56, Page::Priority),
+        (34, 101, Page::Line(Uplink::Wired)),
+        (36, 153, Page::Line(Uplink::Wifi)),
+        (36, 205, Page::Line(Uplink::Mobile)),
+        (119, 153, Page::Router),
+        (186, 117, Page::Tail),
+        (186, 189, Page::Clash),
+        (56, 252, Page::Priority),
+    ] {
+        let map = layout(&mut n, &d);
+        let a = map.hit(&n, x, y).1;
+        assert_eq!(a, Action::Go(page.clone()));
+        assert!(n.handle(a).is_none());
+        assert_eq!(n.page, page);
+        let back = layout(&mut n, &d).hit(&n, 16, 17).1;
+        assert_eq!(back, Action::Back);
+        n.handle(back);
+        assert_eq!(n.page, Page::Sim);
+    }
+    let v = layout(&mut n, &d);
+    assert_eq!(
+        v.tiles
+            .iter()
+            .filter(|t| t.kind == Kind::Wire && t.active)
+            .count(),
+        1
+    );
+    let active = v
+        .tiles
+        .iter()
+        .find(|t| t.kind == Kind::Source && t.active)
+        .unwrap();
+    assert_eq!(active.title.as_str(), "Cellular");
+    assert_eq!(active.value.as_str(), "4"); // USB occupies slot 3 in Priority.
+    assert_eq!(active.sub.as_str(), "In use");
+    assert_eq!(
+        v.tiles
+            .iter()
+            .find(|t| t.kind == Kind::Current)
+            .unwrap()
+            .sub
+            .as_str(),
+        "Cellular · Nimbus · 5G"
+    );
+}
+
+#[test]
+fn network_map_uses_health_and_port_role_before_route_fallback() {
+    use crate::topology::{Topology, Uplink::*};
+    let mut cfg = json!({"role":"wan","mode":"failover","link":false,
+        "metrics":{"modem_cpu":50,"wan":5,"wwan":30,"tethering":40}});
+    let raw="wan eth0 3 ACTIVE force\nonline:true\nwwan wlan4 4 ACTIVE force\nonline:true\nwwan6 wlan4 10 ACTIVE force\nonline:false\nmodem_cpu rmnet_data0 2 IDEL passive\nonline:true";
+    let m = Topology::parse(&cfg, raw, "eth0");
+    assert_eq!(
+        m.lines.iter().map(|l| l.kind).collect::<Vec<_>>(),
+        [Wired, Wifi, Usb, Mobile]
+    );
+    assert_eq!(m.status(&m.lines[0], &Data::default()), "No link");
+    assert_eq!(m.status(&m.lines[1], &Data::default()), "In use");
+    assert_eq!(m.status(&m.lines[3], &Data::default()), "Standby");
+    cfg["role"] = json!("lan");
+    let hidden = Topology::parse(&cfg, raw, "eth0");
+    assert!(hidden.lines.iter().all(|l| l.kind != Wired));
+    let m = Topology::parse(&cfg, "wwan wlan4 8 ACTIVE force\nonline:false", "wlan4");
+    assert!(m.current(&Data::default()).is_empty());
+    let m = Topology::parse(&cfg, "", "usb0");
+    assert_eq!(m.current(&Data::default()), "USB");
+    let m = Topology::parse(&cfg, "", "eth0");
+    assert!(m.current(&Data::default()).is_empty());
+}
+
+#[test]
+fn priority_distinguishes_failover_balance_and_sleeping_ethernet() {
+    use crate::topology::Topology;
+    let mut cfg = json!({"role":"wan","mode":"failover","link":true,"gateway":"192.0.2.1","metrics":{"wan":1,"wwan":2}});
+    let raw = "wan eth0 4 ACTIVE force\nonline:true\nwwan wlan4 5 ACTIVE force\nonline:true";
+    let d = Data::default();
+    let primary = Topology::parse(&cfg, raw, "eth0");
+    assert_eq!(primary.current(&d), "WAN · 192.0.2.1");
+    cfg["mode"] = json!("balance");
+    assert_eq!(
+        Topology::parse(&cfg, raw, "eth0").current(&d),
+        "WAN + Wi-Fi"
+    );
+    cfg["sleeping"] = json!(true);
+    let state = Topology::parse(&cfg, raw, "eth0");
+    assert_eq!(state.current(&d), "Wi-Fi");
+    assert_eq!(state.status(&state.lines[0], &d), "Asleep");
+    cfg["mode"] = json!("off");
+    assert_eq!(
+        Topology::parse(&cfg, raw, "rmnet_data0").current(&d),
+        "Cellular"
+    );
+}
+
+#[test]
+fn map_service_states_are_independent_of_the_uplink() {
+    let mut d = demo::data();
+    let mut n = Nav::new();
+    n.go(Page::Sim);
+    for (exit, busy, run, ts, oc) in [
+        (true, false, true, "Exit online", "Running"),
+        (false, false, false, "Exit down", "Off"),
+        (true, true, false, "Exit online", "Switching"),
+    ] {
+        d.ts.exit_online = Some(exit);
+        d.oc.busy = busy;
+        d.oc.running = run;
+        let map = layout(&mut n, &d);
+        assert_eq!(
+            map.tiles
+                .iter()
+                .filter(|t| t.kind == Kind::Service)
+                .map(|t| t.sub.as_str())
+                .collect::<Vec<_>>(),
+            [ts, oc]
+        );
+        assert_eq!(
+            map.tiles
+                .iter()
+                .filter(|t| t.kind == Kind::Source && t.active)
+                .count(),
+            1
+        );
+    }
+}
+
+#[test]
+fn topology_shows_restricted_forwarding_and_waiting_controller() {
+    let mut d = demo::data();
+    d.topology.lan_guard = true;
+    d.ts.chosen.clear();
+    d.topology.oc_enabled = true;
+    d.oc.running = false;
+    let mut n = Nav::new();
+    n.go(Page::Sim);
+    let map = layout(&mut n, &d);
+    let status: Vec<_> = map
+        .tiles
+        .iter()
+        .filter(|t| t.kind == Kind::Service)
+        .map(|t| t.sub.as_str())
+        .collect();
+    assert_eq!(status, ["Restricted", "Waiting"]);
 }

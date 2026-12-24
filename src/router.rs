@@ -99,6 +99,7 @@ fn cell() -> Cell {
     }
     let sims = ubus("cellular.sim", "status", json!({"bus":"cpu"}));
     let s = for_slot(&sims["sims"], slot);
+    c.registered = number(&s["status"]) == Some(6);
     c.carrier = string(&s["carrier"]);
     if c.carrier.is_empty() {
         c.carrier = string(&s["name"]);
@@ -122,6 +123,7 @@ fn cell() -> Cell {
 fn wifi() -> Wifi {
     let v = ubus("repeater", "status", json!({}));
     Wifi {
+        portal: v["portal"] == true,
         repeater: if v["state_s"] == "connected" {
             string(&v["ssid"])
         } else {
@@ -525,9 +527,33 @@ pub fn sample_sim(d: &mut Data) {
         d.cell.usage = Some(vals.sum());
     }
 }
+fn topology() -> crate::topology::Topology {
+    let raw = run(&["lua", "-"], include_str!("topology.lua"), 3).unwrap_or_default();
+    let mut cfg = parse(&raw);
+    if !cfg.is_object() {
+        cfg = json!({"role": uci("eth_ports_config_map.wan.mode")});
+    }
+    if cfg["role"] == "wan" {
+        match file("/sys/class/net/eth0/carrier").as_str() {
+            "0" => cfg["link"] = json!(false),
+            "1" => {
+                cfg["link"] = json!(true);
+                cfg["sleeping"] = json!(false);
+                cfg["speed"] = json!(file("/sys/class/net/eth0/speed"));
+            }
+            _ => {}
+        }
+    }
+    crate::topology::Topology::parse(
+        &cfg,
+        &file("/proc/gl-kmwan/status"),
+        &primary(&file("/proc/net/route")),
+    )
+}
 pub fn collect(d: &mut Data, phone_page: bool) {
     d.cell = cell();
     d.wifi = wifi();
+    d.topology = topology();
     let counts = ubus("gl-clients", "status", json!({}));
     d.clients = ["wireless_total", "cable_total", "usbeth_total"]
         .iter()
@@ -799,45 +825,76 @@ fn local_stamp(t: chrono::NaiveDateTime) -> i64 {
     }
 }
 
-pub fn lock_len() -> Outcome<usize> {
-    let config = run(&["uci", "-q", "show", "gl_screen.generic"], "", 3)?;
-    if !config.contains("gl_screen.generic=") {
-        return Err("Display settings unavailable");
-    }
-    let get = |k: &str| {
-        config
-            .lines()
-            .filter_map(|l| l.split_once('='))
-            .find(|(name, _)| name == &k)
-            .map(|(_, v)| v.trim_matches(['\'', '"']))
-            .unwrap_or("")
-    };
-    if get("gl_screen.generic.ENABLE_PASSCODE") != "1" {
-        return Ok(0);
-    }
-    let len = get("gl_screen.generic.PASSCODE").len();
-    if (1..=12).contains(&len) {
-        Ok(len)
-    } else {
-        Err("Check display settings")
+// Let the same RPC as GL Display Management apply firmware defaults.
+// On 4.10.4 ENABLE_PASSCODE can be absent even when the PIN is enabled.
+// The RPC decodes the quoted UCI string and preserves leading zeroes.
+fn display_settings() -> Outcome<Value> {
+    lua("screen", "get_config", &json!({})).map_err(|_| "Display settings unavailable")
+}
+fn display_pin(settings: &Value) -> Outcome<Option<&str>> {
+    match settings["enable_passcode"].as_bool() {
+        Some(false) => Ok(None),
+        Some(true) => settings["passcode"]
+            .as_str()
+            .filter(|s| s.len() == 4 && s.bytes().all(|b| b.is_ascii_digit()))
+            .map(Some)
+            .ok_or("Check display settings"),
+        None => Err("Display settings unavailable"),
     }
 }
-pub fn unlock(pin: &str) -> bool {
-    let Ok(code) = run(&["uci", "-q", "get", "gl_screen.generic.PASSCODE"], "", 3) else {
-        return false;
-    };
-    !code.is_empty()
-        && code.len() == pin.len()
+pub fn lock_len() -> Outcome<usize> {
+    Ok(display_pin(&display_settings()?)?.map_or(0, str::len))
+}
+fn verify_pin(settings: &Value, pin: &str) -> Outcome<bool> {
+    let code = display_pin(settings)?.ok_or("Tap Cancel to refresh")?;
+    Ok(code.len() == pin.len()
         && pin
             .bytes()
             .zip(code.bytes())
             .fold(0u8, |acc, (a, b)| acc | (a ^ b))
-            == 0
+            == 0)
+}
+pub fn unlock(pin: &str) -> Outcome<bool> {
+    // Re-read at submission in case the PIN changed while the keypad was open.
+    verify_pin(&display_settings()?, pin)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn stock_screen_pin_preserves_leading_zeroes_and_follows_changes() {
+        let mut cfg = json!({"enable_passcode":true, "passcode":"0042"});
+        assert_eq!(display_pin(&cfg).unwrap().map(str::len), Some(4));
+        assert!(verify_pin(&cfg, "0042").unwrap());
+        assert!(!verify_pin(&cfg, "42").unwrap());
+        assert!(!verify_pin(&cfg, "0043").unwrap());
+        cfg["passcode"] = json!("0850");
+        assert!(!verify_pin(&cfg, "0042").unwrap());
+        assert!(verify_pin(&cfg, "0850").unwrap());
+        cfg["enable_passcode"] = json!(false);
+        assert!(display_pin(&cfg).unwrap().is_none());
+        assert!(verify_pin(&cfg, "0850").is_err());
+    }
+    #[test]
+    fn stock_screen_only_explicit_disable_can_skip_pin() {
+        for cfg in [
+            json!({}),
+            json!({"passcode":"0042"}),
+            json!({"enable_passcode":"false"}),
+            json!({"enable_passcode":true}),
+            json!({"enable_passcode":true, "passcode": 1234}),
+            json!({"enable_passcode":true, "passcode":"****"}),
+            json!({"enable_passcode":true, "passcode":"001"}),
+            json!({"enable_passcode":true, "passcode":""}),
+        ] {
+            assert!(display_pin(&cfg).is_err());
+            assert!(verify_pin(&cfg, "").is_err());
+        }
+        assert!(display_pin(&json!({"enable_passcode":false}))
+            .unwrap()
+            .is_none());
+    }
     #[test]
     fn parse_tailscale_and_keep_other_flags() {
         let d = json!({"BackendState":"Running","Self":{"Online":true,"TailscaleIPs":["::1","100.64.0.7"]},

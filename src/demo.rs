@@ -1,5 +1,5 @@
 // Deliberately separate from router data. PNG export only uses this fixture.
-use crate::{model::*, screens::Page};
+use crate::{model::*, screens::Page, topology::Uplink};
 pub fn data() -> Data {
     let mut d = Data {
         clock: "15:07".into(),
@@ -9,7 +9,15 @@ pub fn data() -> Data {
         battery: Some(92),
         charging: true,
         plugged: true,
+        wifi: Wifi { repeater: "Loft".into(), portal: false },
+        topology: crate::topology::Topology::parse(
+            &serde_json::json!({"mode":"failover","role":"wan","link":false,
+                "metrics":{"wan":10,"wwan":20,"tethering":30,"modem_cpu":40}}),
+            "wwan wlan4 38 IDEL force\nonline:true\nmodem_cpu rmnet_data0 27 ACTIVE passive\nonline:true",
+            "rmnet_data0",
+        ),
         cell: Cell {
+            registered: true,
             slot: 1,
             carrier: "Nimbus".into(),
             network: "5G".into(),
@@ -27,6 +35,7 @@ pub fn data() -> Data {
             running: true,
             advertise: Some(false),
             chosen: "100.64.0.21".into(),
+            exit_online: Some(true),
             exits: vec![
                 Exit {
                     name: "studio".into(),
@@ -232,6 +241,11 @@ pub fn screens(d: &Data) -> Vec<(&'static str, Page)> {
     vec![
         ("home", Home),
         ("network", Sim),
+        ("priority", Priority),
+        ("wired", Line(Uplink::Wired)),
+        ("wireless", Line(Uplink::Wifi)),
+        ("cellular", Line(Uplink::Mobile)),
+        ("router", Router),
         ("traffic", Monitor),
         ("mobile", Mobile),
         ("devices", Devices),

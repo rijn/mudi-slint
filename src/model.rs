@@ -4,6 +4,7 @@ use std::collections::VecDeque;
 #[derive(Clone, Debug, Default)]
 pub struct Data {
     pub cell: Cell,
+    pub topology: crate::topology::Topology,
     pub meter: Meter,
     pub wifi: Wifi,
     pub usage: crate::traffic::Usage,
@@ -22,6 +23,7 @@ pub struct Data {
 
 #[derive(Clone, Debug, Default)]
 pub struct Cell {
+    pub registered: bool,
     pub slot: i64,
     pub carrier: String,
     pub network: String,
@@ -84,6 +86,7 @@ impl Cell {
 
 #[derive(Clone, Debug, Default)]
 pub struct Wifi {
+    pub portal: bool,
     pub repeater: String,
 }
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -177,6 +180,7 @@ pub struct Tail {
     pub peers: String,
     pub exits: Vec<Exit>,
     pub chosen: String,
+    pub exit_online: Option<bool>,
     pub running: bool,
     pub advertise: Option<bool>,
     pub forced: bool,
@@ -217,6 +221,7 @@ impl Tail {
                 .or_else(|| v4(&me["TailscaleIPs"]))
                 .unwrap_or_default(),
             chosen: v4(&status["TailscaleIPs"]).unwrap_or_default(),
+            exit_online: status["Online"].as_bool(),
             warnings: list(&d["Health"]).iter().map(string).collect(),
             ..Self::default()
         };
@@ -232,6 +237,7 @@ impl Tail {
                 };
                 if p["ExitNode"] == true || (!status["ID"].is_null() && status["ID"] == p["ID"]) {
                     t.chosen = ip.clone();
+                    t.exit_online = t.exit_online.or_else(|| p["Online"].as_bool());
                 }
                 if p["ExitNodeOption"] == true {
                     let name = string(&p["DNSName"])

@@ -6,6 +6,7 @@ mod model;
 mod router;
 mod runtime;
 mod screens;
+mod topology;
 mod traffic;
 
 use screens::{layout, Nav};
@@ -88,7 +89,18 @@ fn preview(folder: &Path) -> Result<()> {
         display.render();
         display.png(&folder.join(format!("{name}.png")))?;
     }
-    // Exercise each service combination and the full range of badge widths.
+    let mut network = d.clone();
+    network.ts.chosen.clear();
+    network.oc.running = false;
+    nav.go(screens::Page::Sim);
+    for (name, role) in [("network-wifi", "wan"), ("network-lan", "lan")] {
+        network.topology = topology::Topology::parse(
+            &serde_json::json!({"role":role, "mode":"failover","link":false,"metrics":{"wan":10,"wwan":20,"tethering":30,"modem_cpu":40}}),
+            "wwan wlan4 38 ACTIVE force\nonline:true\nmodem_cpu rmnet_data0 27 IDEL passive\nonline:true", "wlan4");
+        layout(&mut nav, &network).paint(&display.ui, &nav, &network);
+        display.render();
+        display.png(&folder.join(format!("{name}.png")))?;
+    }
     nav.go(screens::Page::Home);
     let mut home = d;
     for (name, tailscale, clash, unread) in [

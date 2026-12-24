@@ -226,12 +226,19 @@ pub fn run() -> Result<()> {
     let mut dirty = true;
     screen.sleep(false, &nav)?;
     let mut ready = false;
+    let flow_clock = Instant::now();
     loop {
         if !screen.asleep {
             if dirty && contact.is_none() {
                 view = layout(&mut nav, &data);
                 view.paint(&display.ui, &nav, &data);
                 dirty = false;
+            }
+            // Keep the flow marker local to the visible map. The link
+            // animation never drives the router sampler or wakes the display.
+            if nav.page == Page::Sim && nav.offset < 180 && contact.is_none() {
+                let tick = flow_clock.elapsed().as_millis() / 100;
+                display.ui.set_phase((tick % 14) as f32 / 14.0);
             }
             screen.paint(&mut display)?;
             if !ready {
@@ -355,17 +362,25 @@ pub fn run() -> Result<()> {
                         toast = Some(now + Duration::from_secs(2));
                         nav.field.clear();
                     } else if nav.page == Page::Pin {
-                        if router::unlock(&nav.field) {
-                            attempts = 0;
-                            nav.go(Page::Home);
-                        } else {
-                            nav.field.clear();
-                            attempts += 1;
-                            if attempts >= 5 {
-                                blocked = now + Duration::from_secs(30);
+                        let result = router::unlock(&nav.field);
+                        nav.field.clear();
+                        match result {
+                            Ok(true) => {
+                                attempts = 0;
+                                nav.go(Page::Home);
                             }
-                            display.ui.set_notice("Wrong passcode".into());
-                            toast = Some(now + Duration::from_secs(1));
+                            Ok(false) => {
+                                attempts += 1;
+                                if attempts >= 5 {
+                                    blocked = now + Duration::from_secs(30);
+                                }
+                                display.ui.set_notice("Wrong passcode".into());
+                                toast = Some(now + Duration::from_secs(1));
+                            }
+                            Err(msg) => {
+                                display.ui.set_notice(msg.into());
+                                toast = Some(now + Duration::from_secs(2));
+                            }
                         }
                     } else if nav.page == Page::Lock {
                         match router::lock_len() {

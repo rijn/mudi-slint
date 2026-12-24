@@ -24,6 +24,7 @@ pub fn hardware() -> Result<()> {
 }
 pub fn check() -> Result<()> {
     hardware()?;
+    let pin_required = router::lock_len()? > 0;
     let mut display = Display::new()?;
     let mut d = Data::default();
     let mut sampler = router::Sampler::default();
@@ -33,13 +34,26 @@ pub fn check() -> Result<()> {
     sampler.update(&mut d);
     let mut nav = Nav::new();
     println!("GL-E5800 240x320 RGB565 + touch + power button OK");
+    println!("GL display passcode required={pin_required}");
     println!("SIM={} signal={} usage={} WAN={} Tailscale={} OpenClash installed={} VoLTE={} SMS={} clients={} DNS={}",
         d.cell.slot!=0,!d.cell.network.is_empty(),d.cell.usage.is_some(), !d.meter.iface.is_empty(),d.ts.running,d.oc.installed,!d.phone.state.is_empty(),d.phone.sms_ok,!d.usage.clients.is_empty(),!d.usage.dns.is_empty());
+    for line in &d.topology.lines {
+        println!(
+            "Uplink {}: {}",
+            line.kind.name(),
+            d.topology.status(line, &d)
+        );
+    }
     let mut elapsed = vec![];
     for _ in 0..3 {
         for p in [
             Page::Home,
             Page::Sim,
+            Page::Priority,
+            Page::Line(crate::topology::Uplink::Wifi),
+            Page::Line(crate::topology::Uplink::Mobile),
+            Page::Line(crate::topology::Uplink::Wired),
+            Page::Router,
             Page::Monitor,
             Page::Devices,
             Page::Services,
@@ -53,6 +67,7 @@ pub fn check() -> Result<()> {
             Page::Phone,
             Page::Sms,
             Page::Lock,
+            Page::Pin,
             Page::Power,
         ] {
             nav.go(Page::Home);

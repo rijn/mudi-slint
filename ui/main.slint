@@ -2,12 +2,12 @@
 import { Icon, Glyph } from "icons.slint";
 export { Glyph }
 
-export enum Kind { hero, tile, section, info, link, switcher, button, chart, note, entry, bar, radio, group, stat, segment, key, center, field, dial, pin-dot }
+export enum Kind { map-head, wire, source, hub, service, current, hero, tile, section, info, link, switcher, button, chart, note, entry, bar, radio, group, stat, segment, key, center, field, dial, pin-dot }
 export struct Tile {
     kind: Kind, px: int, py: int, wide: int, tall: int,
     title: string, sub: string, value: string,
     symbol: Glyph, has-icon: bool, tint: color, chinese: bool,
-    active: bool, badge: int, arrow: bool, fraction: int, second: int, plot: image,
+    active: bool, badge: int, wire-dy: int, arrow: bool, fraction: int, second: int, plot: image,
 }
 
 component Label inherits Text {
@@ -28,6 +28,7 @@ component Bars inherits Rectangle {
 component Card inherits Rectangle {
     in property <Tile> item;
     in property <bool> pressed;
+    in property <float> phase;
     private property <Kind> k: item.kind;
     private property <string> face: item.chinese ? "IBM Plex Sans SC" : "IBM Plex Sans";
     x: item.px * 1px; y: item.py * 1px;
@@ -35,11 +36,71 @@ component Card inherits Rectangle {
     border-radius: k == Kind.hero || k == Kind.tile || k == Kind.chart || k == Kind.group ? 14px :
         k == Kind.key ? 6px : k == Kind.dial ? 14px : 10px;
     background: pressed ? #354760 : k == Kind.pin-dot ? transparent :
+        k == Kind.wire || k == Kind.hub || k == Kind.map-head ? transparent :
+        k == Kind.source && item.active ? #103632 :
         k == Kind.section || k == Kind.note || k == Kind.stat || k == Kind.center ? transparent :
         (k == Kind.key || k == Kind.dial || k == Kind.button) && item.active ? item.tint :
         (k == Kind.segment || k == Kind.radio) && item.active ? #222e46 :
         k == Kind.tile && item.active ? item.tint.with-alpha(0.17) :
         k == Kind.segment ? transparent : #182134;
+    if k == Kind.map-head : Rectangle {
+        Label { x: 3px; width: 126px; text: root.item.title; font-size: 15px; font-weight: 600; }
+        Label { x: 134px; width: 73px; text: root.item.value; color: #64afff; horizontal-alignment: right; }
+        Icon { symbol: right; x: 209px; width: 14px; height: 14px; colorize: #64afff; }
+    }
+    if k == Kind.wire : Rectangle {
+        private property <float> t: root.phase;
+        private property <float> curve: self.t * self.t * (3 - 2 * self.t);
+        if root.item.wire-dy == 0 : Rectangle {
+            height: root.item.active ? 2px : 1px; background: root.item.active ? #46d8ad : #526781;
+        }
+        if root.item.wire-dy != 0 : Image {
+            width: parent.width; height: parent.height; image-fit: fill;
+            source: root.item.wire-dy < 0 ?
+                (root.item.active ? @image-url("topology/up-on.svg") : @image-url("topology/up-off.svg")) :
+                (root.item.active ? @image-url("topology/down-on.svg") : @image-url("topology/down-off.svg"));
+        }
+        if root.item.active : Rectangle {
+            x: (root.item.wire-dy == 0 ? 20 * parent.t : parent.t * (48 + parent.t * (56 * parent.t - 84))) * 1px - 2px;
+            y: (root.item.wire-dy < 0 ? 1 - parent.curve : parent.curve) * (parent.height - 4px);
+            width: 4px; height: 4px; border-radius: 2px; background: #e5fff6;
+        }
+    }
+    if k == Kind.source : Rectangle {
+        border-width: 1px; border-color: root.item.active ? #348774 : #25324a; border-radius: 10px;
+        Label {
+            x: 6px; y: 3px; width: 10px; height: 19px; font-size: 10px;
+            text: root.item.value; color: root.item.active ? root.item.tint : #8496b0;
+        }
+        Label {
+            x: 16px; y: 3px; width: parent.width - 19px; height: 19px;
+            text: root.item.title; font-size: 12px; font-weight: 600;
+        }
+        Rectangle { x: 7px; y: 28px; width: 5px; height: 5px; border-radius: 3px; background: root.item.tint; }
+        Label {
+            x: 16px; y: 21px; width: parent.width - 18px; height: 18px;
+            text: root.item.sub; font-size: 11px; color: root.item.tint;
+        }
+    }
+    if k == Kind.hub : Rectangle {
+        Image { x: 0; y: 27px; width: 44px; height: 26px; source: @image-url("topology/mudi.svg"); }
+        Image { x: 44px; y: 0; width: 14px; height: 80px; source: @image-url("topology/branch.svg"); }
+        Label { x: -3px; y: 54px; width: 50px; height: 17px; horizontal-alignment: center;
+            text: root.item.title; font-size: 11px; font-weight: 600; }
+    }
+    if k == Kind.service : Rectangle {
+        border-width: 1px; border-color: #25324a; border-radius: 10px;
+        Icon { y: 5px; symbol: root.item.symbol; width: 17px; height: 17px; colorize: root.item.tint; }
+        Label { x: 1px; y: 22px; width: parent.width - 2px; height: 18px; text: root.item.title;
+            horizontal-alignment: center; font-size: 12px; font-weight: 600; }
+        Label { x: 1px; y: 38px; width: parent.width - 2px; height: 18px; text: root.item.sub;
+            horizontal-alignment: center; font-size: 11px; color: root.item.tint; }
+    }
+    if k == Kind.current : Rectangle {
+        Label { x: 8px; width: 48px; text: root.item.title; font-size: 12px; color: #9eabc0; }
+        Label { x: 59px; width: parent.width - 67px; font-family: root.face; horizontal-alignment: right;
+            text: root.item.sub; color: root.item.tint; font-size: 12px; }
+    }
     if k == Kind.pin-dot : Rectangle {
         width: 12px; height: 12px; background: root.item.active ? #ecf0f6 : #0b1220;
         border-width: 1.4px; border-color: #ecf0f6; border-radius: 6px;
@@ -203,6 +264,7 @@ export component Panel inherits Window {
     in property <int> offset;
     in property <int> limit;
     in property <int> pressed: -1;
+    in property <float> phase: 0.5;
     in property <[Tile]> tiles;
     in property <string> notice;
     in property <string> clock;
@@ -253,7 +315,7 @@ export component Panel inherits Window {
         x: 0; y: root.header * 1px; width: 240px; height: parent.height - self.y; clip: true;
         Rectangle {
             x: 0; y: -root.offset * 1px; width: parent.width; height: parent.height + root.limit * 1px;
-            for cell[i] in root.tiles: Card { item: cell; pressed: root.pressed == i; }
+            for cell[i] in root.tiles: Card { item: cell; pressed: root.pressed == i; phase: root.phase; }
         }
     }
     if root.locked : Rectangle {

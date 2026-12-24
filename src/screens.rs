@@ -1,4 +1,5 @@
 // Rust navigation, layout and hit testing for the MudiScreen-style Slint surface.
+use crate::topology::Uplink;
 use crate::{chart, model::*, traffic::*, Glyph, Kind, Panel, Tile};
 use slint::{Color, Model, ModelRc};
 use std::collections::BTreeMap;
@@ -18,6 +19,9 @@ pub enum Page {
     Lock,
     Pin,
     Sim,
+    Priority,
+    Line(Uplink),
+    Router,
     Monitor,
     Mobile,
     Devices,
@@ -52,6 +56,9 @@ impl Page {
             Self::Lock => "",
             Self::Pin => "Enter passcode",
             Self::Sim => "Network",
+            Self::Priority => "Link priority",
+            Self::Line(link) => link.name(),
+            Self::Router => "Mudi 7",
             Self::Monitor => "Traffic",
             Self::Mobile => "Mobile data",
             Self::Devices => "Devices",
@@ -740,7 +747,243 @@ fn home(l: &mut Layout, d: &Data, nav: &Nav) {
         }
     }
 }
+const LIVE: u32 = 0x50e3b3;
+
+fn topology(l: &mut Layout, d: &Data) {
+    let map = &d.topology;
+    l.row(
+        Tile {
+            value: "Priority".into(),
+            ..tile(Kind::MapHead, "Topology", 32)
+        },
+        Action::Go(Page::Priority),
+    );
+    // Keep firmware ranks even when USB is only shown in the priority list.
+    let lanes: Vec<_> = map
+        .lines
+        .iter()
+        .enumerate()
+        .filter(|(_, v)| v.kind.on_map())
+        .collect();
+    // Align two inputs with the two services. Three inputs fan out a little
+    // further. Paint the live wire last so it owns the join at the router.
+    let centers = if lanes.len() == 3 {
+        &[22, 74, 126][..]
+    } else {
+        &[38, 110][..]
+    };
+    for live in [false, true] {
+        for ((_, link), &mid) in lanes
+            .iter()
+            .zip(centers)
+            .filter(|((_, l), _)| l.active == live)
+        {
+            l.put(
+                Tile {
+                    px: 78,
+                    py: mid.min(74) - 2,
+                    wide: 20,
+                    active: link.active,
+                    wire_dy: 74 - mid,
+                    ..tile(Kind::Wire, "", (74i32 - mid).abs() + 4)
+                },
+                Action::None,
+            );
+        }
+    }
+    for ((i, line), &mid) in lanes.iter().zip(centers) {
+        let status = map.status(line, d);
+        l.put(
+            Tile {
+                py: mid - 22,
+                wide: 70,
+                active: line.active,
+                tint: color(if line.active {
+                    LIVE
+                } else if (line.kind == Uplink::Wifi && d.wifi.portal) || line.online == Some(false)
+                {
+                    AMBER
+                } else {
+                    MUTED
+                }),
+                value: (i + 1).to_string().into(),
+                sub: status.into(),
+                ..tile(Kind::Source, line.kind.name(), 44)
+            },
+            Action::Go(Page::Line(line.kind)),
+        );
+    }
+    l.put(
+        Tile {
+            px: 98,
+            py: 34,
+            wide: 58,
+            ..tile(Kind::Hub, "Mudi 7", 80)
+        },
+        Action::Go(Page::Router),
+    );
+    let ts = &d.ts;
+    let oc = &d.oc;
+    let (tail_status, tail_tint) = if map.lan_guard && ts.chosen.is_empty() {
+        ("Restricted", AMBER)
+    } else if !ts.connected() {
+        ("Offline", MUTED)
+    } else if ts.chosen.is_empty() {
+        ("Online", LIVE)
+    } else {
+        match ts.exit_online {
+            Some(false) => ("Exit down", AMBER),
+            Some(true) => ("Exit online", LIVE),
+            None => ("Exit set", AMBER),
+        }
+    };
+    let (oc_status, oc_tint) = if !oc.installed {
+        ("Not installed", MUTED)
+    } else if oc.busy {
+        ("Switching", AMBER)
+    } else if oc.running {
+        ("Running", 0x66b8ff)
+    } else if map.oc_enabled {
+        ("Waiting", AMBER)
+    } else {
+        ("Off", MUTED)
+    };
+    for (py, page, icon, status, tint) in [
+        (
+            8,
+            Page::Tail,
+            if ts.connected() {
+                Glyph::TailscaleActive
+            } else {
+                Glyph::Tailscale
+            },
+            tail_status,
+            tail_tint,
+        ),
+        (
+            80,
+            Page::Clash,
+            if oc.running {
+                Glyph::ClashActive
+            } else {
+                Glyph::Clash
+            },
+            oc_status,
+            oc_tint,
+        ),
+    ] {
+        l.put(
+            Tile {
+                px: 156,
+                py,
+                wide: 76,
+                symbol: icon,
+                sub: status.into(),
+                tint: color(tint),
+                ..tile(Kind::Service, page.title(), 60)
+            },
+            Action::Go(page),
+        );
+    }
+    l.y += 154;
+    let current = map.current(d);
+    l.row(
+        Tile {
+            sub: if current.is_empty() {
+                "No uplink".into()
+            } else {
+                current.as_str().into()
+            },
+            tint: color(if current.is_empty() { MUTED } else { LIVE }),
+            ..tile(Kind::Current, "Current", 39)
+        },
+        Action::Go(Page::Priority),
+    );
+}
+
+fn priority(l: &mut Layout, d: &Data) {
+    let map = &d.topology;
+    l.info(
+        "Mode",
+        match map.mode.as_str() {
+            "failover" => "Failover",
+            "off" => "Off",
+            "balance" | "loadbalance" => "Load balance",
+            v => v,
+        },
+    );
+    l.section("Uplinks");
+    for (i, line) in map.lines.iter().enumerate() {
+        l.option(
+            &format!("{}. {}", i + 1, line.kind.name()),
+            map.status(line, d),
+            "",
+            None,
+            Action::Go(Page::Line(line.kind)),
+        );
+    }
+    if map.lines.is_empty() {
+        l.note("No uplink data");
+    }
+    l.section("Current");
+    let current = map.current(d);
+    l.text(
+        if current.is_empty() {
+            "No uplink"
+        } else {
+            &current
+        },
+        WHITE,
+    );
+}
+
+fn line_detail(l: &mut Layout, d: &Data, kind: Uplink) {
+    let map = &d.topology;
+    let Some((i, line)) = map.lines.iter().enumerate().find(|(_, v)| v.kind == kind) else {
+        l.note("Uplink unavailable");
+        return;
+    };
+    l.info("Status", map.status(line, d));
+    l.info("Priority", &(i + 1).to_string());
+    if !line.device.is_empty() {
+        l.info("Interface", &line.device);
+    }
+    match kind {
+        Uplink::Mobile => cellular(l, d),
+        Uplink::Wifi => wireless(l, d),
+        Uplink::Wired => {
+            l.info("Port", "eth0");
+            l.info(
+                "Link",
+                if map.sleeping {
+                    "Asleep"
+                } else {
+                    match map.link {
+                        Some(true) => "Up",
+                        Some(false) => "Down",
+                        None => "—",
+                    }
+                },
+            );
+            if let Some(speed) = map.speed {
+                l.info("Speed", &format!("{speed} Mbps"));
+            }
+            if !map.gateway.is_empty() {
+                l.info("Gateway", &map.gateway);
+            }
+        }
+        Uplink::Usb | Uplink::UsbWan => {}
+    }
+}
+
 fn network(l: &mut Layout, d: &Data) {
+    topology(l, d);
+    cellular(l, d);
+    wireless(l, d);
+    internet(l, d);
+    router_info(l, d);
+}
+fn cellular(l: &mut Layout, d: &Data) {
     let c = &d.cell;
     l.section("Cellular");
     if let Some(on) = c.airplane {
@@ -770,6 +1013,8 @@ fn network(l: &mut Layout, d: &Data) {
             l.info("Bands", &c.bands);
         }
     }
+}
+fn wireless(l: &mut Layout, d: &Data) {
     l.section("Internet over Wi-Fi");
     l.info(
         "Network",
@@ -792,10 +1037,14 @@ fn network(l: &mut Layout, d: &Data) {
     if !d.wifi.repeater.is_empty() {
         l.button("Disconnect", WHITE, Action::Ask(Change::Disconnect));
     }
+}
+fn internet(l: &mut Layout, d: &Data) {
     l.section("Internet");
     l.info("Interface", &d.meter.iface);
     l.info("Speed", &speeds(d.meter.rates()));
     l.info("Devices", &d.clients.to_string());
+}
+fn router_info(l: &mut Layout, d: &Data) {
     l.section("Router");
     if let Some(b) = d.battery {
         l.info(
@@ -1506,6 +1755,19 @@ pub fn layout(nav: &mut Nav, d: &Data) -> Layout {
     match page {
         Home => home(&mut l, d, nav),
         Sim => network(&mut l, d),
+        Priority => priority(&mut l, d),
+        Line(kind) => line_detail(&mut l, d, *kind),
+        Router => {
+            router_info(&mut l, d);
+            l.option(
+                "Devices",
+                &d.clients.to_string(),
+                "",
+                Some(Glyph::Devices),
+                Go(Devices),
+            );
+            l.option("Settings", "", "", Some(Glyph::Settings), Go(Settings));
+        }
         Monitor => traffic(&mut l, d, nav),
         Mobile | Devices | Device(_) | Services | Service(_) | Hosts | Connections | Protocols
         | Dns | Limits => {
@@ -1811,7 +2073,7 @@ pub fn layout(nav: &mut Nav, d: &Data) -> Layout {
             // Only translate UI labels, never passwords, messages, SSIDs or peer names.
             if !matches!(
                 t.kind,
-                Kind::Field | Kind::Entry | Kind::Bar | Kind::Note | Kind::Key
+                Kind::Field | Kind::Entry | Kind::Bar | Kind::Note | Kind::Key | Kind::Source
             ) {
                 t.title = translate(t.title.as_str()).into();
             }
