@@ -4,7 +4,7 @@ Mudi Slint is a Rust and Slint touchscreen dashboard for the GL.iNet Mudi 7 (GL-
 
 The UI draws on [MudiDashboard](https://github.com/robavionix/gl-e5800-dashboard) and [MudiScreen](https://github.com/xarvel/MudiScreen). Slint renders directly to the RGB565 framebuffer. Neither dashboard needs to be installed.
 
-[Network topology](#network-topology) · [Apps and traffic](#apps-and-traffic) · [Display switching](#power-button-and-display-switching) · [Dependencies](#dependencies) · [Build](#build) · [Install](#install-and-switch) · [References](#reference-projects-and-credits)
+[Network topology](#network-topology) · [Apps and traffic](#apps-and-traffic) · [Display switching](#power-button-and-display-switching) · [Dependencies](#dependencies) · [Build](#build) · [Install](#install-and-switch) · [References](#reference-projects-and-credits) · [License](#license)
 
 | Home | Network topology | Traffic |
 | :---: | :---: | :---: |
@@ -143,6 +143,16 @@ See [the firmware adapters](src/router.rs) and [traffic collector](src/traffic.r
 
 [Slint](https://github.com/slint-ui/slint) renders the UI in software. The other direct crates are `fontique` for Linux font discovery, `serde_json` for service data, `chrono` for dates, `libc` for system calls and `png` for screenshot export. Cargo resolves these at build time from [Cargo.toml](Cargo.toml) and [Cargo.lock](Cargo.lock). The router needs no Rust, Go or Python runtime.
 
+## License
+
+**Noncommercial use only.** The [Mudi Slint Noncommercial License 1.0](LICENSE) covers the original code, artwork and documentation. You can use, modify and share these materials for noncommercial purposes, including personal projects. Keep the copyright notice and license with copies and substantial portions.
+
+Commercial use requires separate written permission. This includes selling preloaded routers, offering paid installation and using the dashboard in commercial operations. This is a custom source-available license. The standard MIT license would allow commercial use.
+
+[Third-party notices](NOTICE) apply separately. MudiScreen material retains its [PolyForm Noncommercial terms](docs/upstream/LICENSE). The upstream portions of the Lua adapter retain their [MIT license](docs/dashboard-LICENSE).
+
+**Before distributing an IPK**, check the licenses of the linked components. [Slint 1.16.1](https://github.com/slint-ui/slint/blob/v1.16.1/LICENSE.md) excludes embedded systems from its royalty-free desktop, mobile and web license. The [GPLv3 option](https://spdx.org/licenses/GPL-3.0-only.html) does not allow adding a noncommercial restriction to a GPL-covered combined work. Distribution of this noncommercial build for the Mudi 7 requires compatible rights for embedded use and redistribution.
+
 ## Build
 
 Use Rust 1.89 or later, Cargo, rustup and Python 3 on the build host. The build uses the bundled Rust linker and the musl standard library. The pinned lockfile and Cargo environment embed the SVG assets at build time.
@@ -150,19 +160,19 @@ Use Rust 1.89 or later, Cargo, rustup and Python 3 on the build host. The build 
 ```sh
 rustup target add aarch64-unknown-linux-musl
 ./scripts/build.sh
-(cd dist && shasum -a 256 -c mudi-slint_0.2.12-2_aarch64_cortex-a53.ipk.sha256)
+(cd dist && shasum -a 256 -c mudi-slint_0.2.12-3_aarch64_cortex-a53.ipk.sha256)
 ```
 
-The output is `dist/mudi-slint_0.2.12-2_aarch64_cortex-a53.ipk` and a checksum. The package contains the ARM64 executable, display and button services, a watchdog, the screen selector and the third-party notices. It loads fonts from `/etc/gl_screen/language/ttf` on the router.
+The output is `dist/mudi-slint_0.2.12-3_aarch64_cortex-a53.ipk` and a checksum. The package contains the ARM64 executable, display and button services, a watchdog and the screen selector. It installs the project license and notices under `/usr/share/mudi-slint/`. It loads fonts from `/etc/gl_screen/language/ttf` on the router.
 
-**Before sharing an IPK**, use a fresh build. The build script remaps local source and Cargo paths. Packaging stops if it detects a known host path in the executable, service files or package metadata. Earlier IPKs in `dist/` are left untouched and may contain local paths.
+**Build privacy.** The build script remaps local source and Cargo paths. Packaging stops if it detects a known host path in the executable, service files or package metadata. Earlier IPKs in `dist/` are left untouched and may contain local paths.
 
 ## Install and switch
 
 Tested on GL-E5800 firmware 4.10.4. Check the target first. Copy the IPK to the router's `/tmp` folder using your existing trusted SSH connection. Run these commands as root **on the router**.
 
 ```sh
-opkg install /tmp/mudi-slint_0.2.12-2_aarch64_cortex-a53.ipk
+opkg install /tmp/mudi-slint_0.2.12-3_aarch64_cortex-a53.ipk
 mudi-slint --check
 ```
 

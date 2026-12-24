@@ -1,0 +1,33 @@
+Mudi Slint
+Copyright (c) 2026 rijn (https://github.com/rijn)
+
+The Mudi Slint Noncommercial License 1.0 in LICENSE applies to the
+original Mudi Slint materials. Third-party materials retain their own
+licenses. The paths below refer to the source repository. In the IPK,
+the corresponding notice files are under /usr/share/mudi-slint/.
+
+MudiScreen
+https://github.com/xarvel/MudiScreen
+
+Required Notice: Copyright (c) 2026 Arthur Valiullin (https://github.com/xarvel)
+
+MudiScreen material is subject to the PolyForm Noncommercial License 1.0.0.
+https://polyformproject.org/licenses/noncommercial/1.0.0
+Source files: docs/upstream/LICENSE and docs/upstream/NOTICE
+IPK files: MudiScreen-LICENSE and MudiScreen-NOTICE
+
+GL-E5800 Touch Dashboard
+https://github.com/robavionix/gl-e5800-dashboard
+
+Copyright (c) 2026 robavionix
+The upstream portions of src/gl.lua retain the MIT license.
+Source file: docs/dashboard-LICENSE
+IPK file: dashboard-LICENSE
+
+Slint and other dependencies
+
+The Mudi Slint license grants no rights to distribute Slint or other
+third-party dependencies. Their own terms apply. Review the licenses of
+the components included in a build before distributing binaries.
+Slint 1.16.1 licensing options:
+https://github.com/slint-ui/slint/blob/v1.16.1/LICENSE.md

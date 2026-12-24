@@ -35,7 +35,7 @@ binary = Path(sys.argv[1]).read_bytes()
 if binary[:6] != b"\x7fELF\x02\x01" or binary[18:20] != b"\xb7\x00":
     raise SystemExit("Expected a little-endian ARM64 ELF")
 version = re.search(r'^version = "([^"]+)"', Path("Cargo.toml").read_text(), re.M)[1]
-version += "-2"
+version += "-3"
 arch = "aarch64_cortex-a53"
 files = {
     "usr/bin/mudi-slint": (binary, 0o755),
@@ -43,6 +43,8 @@ files = {
     "usr/libexec/mudi-slint-watch": (Path("package/mudi-slint-watch").read_bytes(), 0o755),
     "etc/init.d/mudi-slint": (Path("package/mudi-slint.init").read_bytes(), 0o755),
     "etc/init.d/mudi-slint-keys": (Path("package/mudi-slint-keys.init").read_bytes(), 0o755),
+    "usr/share/mudi-slint/LICENSE": (Path("LICENSE").read_bytes(), 0o644),
+    "usr/share/mudi-slint/NOTICE": (Path("NOTICE").read_bytes(), 0o644),
     "usr/share/mudi-slint/MudiScreen-NOTICE": (Path("docs/upstream/NOTICE").read_bytes(), 0o644),
     "usr/share/mudi-slint/MudiScreen-LICENSE": (Path("docs/upstream/LICENSE").read_bytes(), 0o644),
     "usr/share/mudi-slint/dashboard-LICENSE": (Path("docs/dashboard-LICENSE").read_bytes(), 0o644),
