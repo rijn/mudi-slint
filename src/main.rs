@@ -1,0 +1,100 @@
+mod check;
+mod demo;
+mod input;
+mod model;
+mod router;
+mod runtime;
+mod screens;
+
+use screens::{layout, Nav};
+use slint::{
+    platform::{
+        self,
+        software_renderer::{MinimalSoftwareWindow, RepaintBufferType, Rgb565Pixel},
+    },
+    ComponentHandle,
+};
+use std::{error::Error, fs, path::Path, rc::Rc};
+slint::slint! {export {Panel, Kind, Glyph, Tile} from "ui/main.slint";}
+type Result<T> = std::result::Result<T, Box<dyn Error>>;
+const WIDTH: usize = 240;
+const HEIGHT: usize = 320;
+struct Host(Rc<MinimalSoftwareWindow>);
+impl platform::Platform for Host {
+    fn create_window_adapter(
+        &self,
+    ) -> std::result::Result<Rc<dyn platform::WindowAdapter>, slint::PlatformError> {
+        Ok(self.0.clone())
+    }
+}
+struct Display {
+    w: Rc<MinimalSoftwareWindow>,
+    ui: Panel,
+    buf: Vec<Rgb565Pixel>,
+}
+impl Display {
+    fn new() -> Result<Self> {
+        let w = MinimalSoftwareWindow::new(RepaintBufferType::ReusedBuffer);
+        platform::set_platform(Box::new(Host(w.clone())))?;
+        let ui = Panel::new()?;
+        w.set_size(slint::PhysicalSize::new(WIDTH as u32, HEIGHT as u32));
+        ui.show()?;
+        Ok(Self {
+            w,
+            ui,
+            buf: vec![Rgb565Pixel(0); WIDTH * HEIGHT],
+        })
+    }
+    fn render(&mut self) -> bool {
+        platform::update_timers_and_animations();
+        self.w.draw_if_needed(|r| {
+            r.render(&mut self.buf, WIDTH);
+        })
+    }
+    fn png(&self, path: &Path) -> Result<()> {
+        let mut rgb = Vec::with_capacity(self.buf.len() * 3);
+        for p in &self.buf {
+            let r = (p.0 >> 11) as u8;
+            let g = ((p.0 >> 5) & 63) as u8;
+            let b = (p.0 & 31) as u8;
+            rgb.extend_from_slice(&[r << 3 | r >> 2, g << 2 | g >> 4, b << 3 | b >> 2]);
+        }
+        let mut enc = png::Encoder::new(fs::File::create(path)?, WIDTH as u32, HEIGHT as u32);
+        enc.set_color(png::ColorType::Rgb);
+        enc.write_header()?.write_image_data(&rgb)?;
+        Ok(())
+    }
+}
+fn preview(folder: &Path) -> Result<()> {
+    let mut display = Display::new()?;
+    let d = demo::data();
+    fs::create_dir_all(folder)?;
+    let mut nav = Nav::new();
+    for (name, page) in demo::screens(&d) {
+        nav.go(page);
+        nav.sms = name == "sms";
+        layout(&mut nav, &d).paint(&display.ui, &nav, &d);
+        display.render();
+        display.png(&folder.join(format!("{name}.png")))?;
+    }
+    Ok(())
+}
+fn main() -> Result<()> {
+    let fonts = "/etc/gl_screen/language/ttf";
+    if Path::new(fonts).is_dir() && std::env::var_os("SLINT_DEFAULT_FONT").is_none() {
+        std::env::set_var("SLINT_DEFAULT_FONT", fonts);
+    }
+    if let Ok(tz) = fs::read_to_string("/etc/TZ") {
+        std::env::set_var("TZ", tz.trim());
+    }
+    let args = std::env::args().skip(1).collect::<Vec<_>>();
+    match args.as_slice() {
+        [flag] if flag == "--run" => runtime::run(),
+        [flag] if flag == "--check" => check::check(),
+        [flag, dir] if flag == "--demo" => preview(Path::new(dir)),
+        _ => Err("Use --demo DIRECTORY | --check | --run".into()),
+    }
+}
+
+#[cfg(test)]
+mod tests;

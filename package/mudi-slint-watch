@@ -1,0 +1,21 @@
+#!/bin/sh
+# Forward administrative stops. An unexpected exit restores the previous UI.
+dir=/var/run/mudi-slint
+export MUDI_SLINT_READY=$dir/ready
+child=
+stop_panel() {
+    trap '' TERM INT
+    [ -z "$child" ] || kill -TERM "$child" 2>/dev/null
+    [ -z "$child" ] || wait "$child" 2>/dev/null
+    rm -f "$dir/ready"
+    exit 0
+}
+trap stop_panel TERM INT
+ulimit -c 0
+/usr/bin/mudi-slint --run &
+child=$!
+wait "$child"
+child=
+rm -f "$dir/ready"
+logger -t mudi-slint 'Display exited unexpectedly, restoring previous interface'
+/usr/sbin/mudi-slint-mode recover

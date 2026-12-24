@@ -1,0 +1,23 @@
+[package]
+name = "mudi-slint"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.89"
+publish = false
+
+[dependencies]
+slint = { version = "=1.16.1", default-features = false, features = ["std", "renderer-software", "compat-1-2"] }
+serde_json = "1"
+chrono = { version = "0.4", default-features = false, features = ["std"] }
+libc = "0.2"
+png = "0.17"
+
+[profile.release]
+opt-level = 3
+strip = true
+panic = "abort"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# OpenWrt has no system fontconfig library. Permit the software renderer to
+# load the supplied GL fonts without requiring it at link time.
+fontique = { version = "=0.8.0", default-features = false, features = ["fontconfig-dlopen"] }

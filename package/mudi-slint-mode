@@ -1,0 +1,96 @@
+#!/bin/sh
+# Record enabled and running state separately. Never replace the vendor service.
+set -eu
+umask 077
+init=/etc/init.d/mudi-slint
+state=/etc/mudi-slint.previous
+trial=/var/run/mudi-slint.trial
+bl=/sys/class/backlight/soc:backlight/brightness
+blank=/sys/class/graphics/fb0/blank
+ready=/var/run/mudi-slint/ready
+previous="homebutton citydash gl_screen"
+svc() { "/etc/init.d/$1" "$2" >/dev/null 2>&1; }
+# procd acknowledges a stop before the old process has necessarily exited.
+wait_stopped() {
+    retries=0
+    while svc "$1" running; do
+        retries=$((retries + 1))
+        if [ "$retries" -gt 10 ]; then echo "$1 still running" >&2; return 1; fi
+        sleep 1
+    done
+}
+save_state() {
+    file=$1
+    level=$(cat "$bl")
+    [ "$level" -gt 0 ] || level=90
+    echo "brightness $level" > "$file.new"
+    for s in $previous; do
+        [ -x "/etc/init.d/$s" ] || continue
+        if svc "$s" enabled; then echo "enabled $s" >> "$file.new"; fi
+        if svc "$s" running; then echo "running $s" >> "$file.new"; fi
+    done
+    mv "$file.new" "$file"
+}
+restore() {
+    if [ -f "$trial" ]; then file=$trial
+    elif [ -f "$state" ]; then file=$state
+    else echo "No saved screen state" >&2; return 1
+    fi
+    if [ "$1" != recover ] && svc mudi-slint running; then
+        svc mudi-slint stop
+        wait_stopped mudi-slint
+    fi
+    if [ "$file" = "$state" ]; then "$init" disable || true; fi
+    level=$(awk '$1=="brightness"{print $2}' "$file")
+    echo "$level" > "$bl"
+    echo 0 > "$blank"
+    for s in gl_screen citydash homebutton; do
+        [ -x "/etc/init.d/$s" ] || continue
+        if [ "$file" = "$state" ] && grep -qx "enabled $s" "$file"; then
+            svc "$s" enable
+        fi
+        if grep -qx "running $s" "$file" && ! svc "$s" running; then
+            svc "$s" start
+        fi
+    done
+    rm -f "$file"
+}
+activate() {
+    if [ -e "$state" ] || [ -e "$trial" ] || "$init" running >/dev/null 2>&1; then
+        echo "Already active. Use mudi-slint-mode restore first." >&2
+        exit 1
+    fi
+    /usr/bin/mudi-slint --check
+    if [ "$1" = try ]; then save_state "$trial"; else save_state "$state"; fi
+    trap 'if [ -f "$trial" ] || [ -f "$state" ]; then restore restore; fi' EXIT
+    trap 'exit 1' HUP INT TERM
+    for s in $previous; do
+        [ -x "/etc/init.d/$s" ] || continue
+        if svc "$s" running; then svc "$s" stop; fi
+        if [ "$1" = enable ] && svc "$s" enabled; then svc "$s" disable; fi
+    done
+    for s in $previous; do
+        [ -x "/etc/init.d/$s" ] || continue
+        wait_stopped "$s"
+    done
+    "$init" start
+    i=0
+    while [ ! -s "$ready" ]; do
+        i=$((i + 1))
+        if [ "$i" -gt 12 ]; then echo 'No first frame' >&2; exit 1; fi
+        sleep 1
+    done
+    if [ "$1" = try ]; then
+        echo "Trial active for 90 seconds"
+        sleep 90
+    else
+        "$init" enable
+        trap - EXIT HUP INT TERM
+        echo "Mudi Slint active"
+    fi
+}
+case "${1:-}" in
+    try|enable) activate "$1" ;;
+    restore|recover) restore "$1" ;;
+    *) echo "Usage: mudi-slint-mode try | enable | restore" >&2; exit 2 ;;
+esac
