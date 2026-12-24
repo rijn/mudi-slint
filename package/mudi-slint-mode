@@ -149,6 +149,11 @@ handoff() {
     # Only the owner that has finished starting should be selected at boot.
     # Keep the old startup entry until its replacement is ready.
     start_display "$2"
+    if [ "$2" = "$stock" ] && [ "$3" = forward ]; then
+        # Keep the selector lock while GL initializes its display.
+        /usr/bin/mudi-slint --wait-stock || echo "Switch animation unavailable" >&2
+        svc "$stock" running
+    fi
     svc "$2" enable
     svc "$1" disable
     if [ "$2" = "$stock" ]; then

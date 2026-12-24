@@ -91,13 +91,22 @@ impl Screen {
         self.asleep = asleep;
         Ok(())
     }
-    fn paint(&mut self, display: &mut Display) -> Result<()> {
+    fn rasterize(&mut self, display: &mut Display) -> bool {
         if !display.render() && !self.prev.is_empty() {
-            return Ok(());
+            return false;
         }
         for (p, px) in display.buf.iter().zip(self.pixels.chunks_exact_mut(2)) {
             px.copy_from_slice(&p.0.to_le_bytes());
         }
+        true
+    }
+    fn paint(&mut self, display: &mut Display) -> Result<()> {
+        if self.rasterize(display) {
+            self.flush()?;
+        }
+        Ok(())
+    }
+    fn flush(&mut self) -> Result<()> {
         let stride = WIDTH * 2;
         let (first, last) = if self.prev.is_empty() {
             (0, HEIGHT)
@@ -118,12 +127,57 @@ impl Screen {
         Ok(())
     }
 }
+
+const DOT_STEP: Duration = Duration::from_millis(200);
+const STOCK_NAME: &str = "GL.iNet";
+fn dot_phase(step: u128) -> f32 {
+    (step % 3) as f32 / 3.0
+}
+
+// GL registers with ubus before drawing. Reconstruct the frame left by
+// --transition, then update only the dot rows while that exact frame remains.
+// Never adopt an unknown framebuffer as our starting image.
+pub fn wait_stock() -> Result<()> {
+    check::hardware()?;
+    let mut display = Display::new()?;
+    display.ui.set_switching(STOCK_NAME.into());
+    display.ui.set_phase(dot_phase(0));
+    let mut screen = Screen::open(&mut Nav::new())?;
+    screen.rasterize(&mut display);
+    screen.prev.clone_from(&screen.pixels);
+    let mut observed = vec![0; screen.prev.len()];
+    let start = Instant::now();
+    let mut step = 1;
+    while start.elapsed() < Duration::from_secs(20) {
+        display.ui.set_phase(dot_phase(step));
+        if screen.rasterize(&mut display) {
+            if !still_visible(&mut screen.fb, &screen.prev, &mut observed)? {
+                break;
+            }
+            screen.flush()?;
+        }
+        thread::sleep(DOT_STEP);
+        step += 1;
+    }
+    Ok(())
+}
+
+fn still_visible(
+    fb: &mut (impl Read + Seek),
+    expected: &[u8],
+    observed: &mut [u8],
+) -> std::io::Result<bool> {
+    fb.rewind()?;
+    fb.read_exact(observed)?;
+    Ok(observed == expected)
+}
+
 // During procd's stop grace period the old GL process may still own fb0.
 // Only paint after it has stopped drawing. No preferences, PIN or user data
 // are loaded into this short-lived renderer.
 pub fn transition(target: &str, pid: u32) -> Result<()> {
     let name = match target {
-        "gl_screen" if pid == 0 => "GL.iNet",
+        "gl_screen" if pid == 0 => STOCK_NAME,
         "mudi-slint" => "Mudi Slint",
         _ => return Err("Unknown display".into()),
     };
@@ -163,12 +217,11 @@ pub fn transition(target: &str, pid: u32) -> Result<()> {
         }
         display
             .ui
-            .set_phase((elapsed.as_millis() / 200 % 3) as f32 / 3.0);
+            .set_phase(dot_phase(elapsed.as_millis() / DOT_STEP.as_millis()));
         screen.paint(&mut display)?;
         if !painted {
             screen.sleep(false, &nav)?;
-            // GL registers with ubus long before drawing its first frame.
-            // Leave the loading message visible and release fb0 immediately.
+            // Let the selector start GL. --wait-stock continues from dot zero.
             if target == "gl_screen" {
                 return Ok(());
             }
@@ -507,5 +560,31 @@ pub fn run() -> Result<()> {
             }
         }
         update_flags(&flags, &nav, &screen);
+    }
+}
+
+#[cfg(test)]
+mod transition_tests {
+    use super::*;
+    use std::io::Cursor;
+
+    #[test]
+    fn loading_dots_repeat_in_order() {
+        let phases = (0..6)
+            .map(|i| (dot_phase(i) * 3.0).floor() as u8)
+            .collect::<Vec<_>>();
+        assert_eq!(phases, [0, 1, 2, 0, 1, 2]);
+    }
+
+    #[test]
+    fn stock_takeover_or_short_read_stops_animation() {
+        let expected = [4, 5, 6, 7];
+        let mut fb = Cursor::new(expected.to_vec());
+        let mut observed = [0; 4];
+        assert!(still_visible(&mut fb, &expected, &mut observed).unwrap());
+        fb.get_mut()[0] = 9;
+        assert!(!still_visible(&mut fb, &expected, &mut observed).unwrap());
+        fb.get_mut().clear();
+        assert!(still_visible(&mut fb, &expected, &mut observed).is_err());
     }
 }

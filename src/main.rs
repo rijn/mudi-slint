@@ -170,6 +170,7 @@ fn main() -> Result<()> {
     let args = std::env::args().skip(1).collect::<Vec<_>>();
     match args.as_slice() {
         [flag, target, pid] if flag == "--transition" => runtime::transition(target, pid.parse()?),
+        [flag] if flag == "--wait-stock" => runtime::wait_stock(),
         [flag] if flag == "--buttons" => buttons::run(),
         [flag] if flag == "--check-display" => {
             check::hardware()?;

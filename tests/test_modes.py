@@ -29,6 +29,10 @@ class SelectorTest(unittest.TestCase):
         self.executable("usr/bin/mudi-slint", """
 case "$1" in
     --check|--check-display) exit 0 ;;
+    --wait-stock)
+        if [ ! -f gl_screen.running ] || [ -f mudi-slint.running ]; then touch collision; fi
+        echo dots >> previews
+        test ! -f fail-preview ;;
     --transition)
         if [ -f gl_screen.running ] || [ -f mudi-slint.running ]; then touch collision; fi
         echo "$2" >> previews
@@ -106,7 +110,7 @@ esac""")
         self.assertEqual(self.invoke("toggle"), 0)
         self.assertEqual(self.current(), self.active("mudi-slint"))
         self.assertEqual(state.read_bytes(), snapshot)
-        self.assertEqual((self.base / "previews").read_text().splitlines(), ["gl_screen", "mudi-slint"])
+        self.assertEqual((self.base / "previews").read_text().splitlines(), ["gl_screen", "dots", "mudi-slint"])
         self.assertEqual(self.invoke("restore"), 0)
         self.assertEqual(self.current(), initial)
 
@@ -119,7 +123,7 @@ esac""")
         for _ in range(2):
             self.assertEqual(self.invoke("stock"), 0)
             self.assertEqual(self.current(), self.active("gl_screen"))
-        self.assertEqual((self.base / "previews").read_text().splitlines(), ["gl_screen"])
+        self.assertEqual((self.base / "previews").read_text().splitlines(), ["gl_screen", "dots"])
         self.assertEqual(self.invoke("toggle"), 0)
         self.assertEqual(self.current(), self.active("mudi-slint"))
         self.assertEqual(state.read_bytes(), snapshot)

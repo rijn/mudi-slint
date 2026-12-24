@@ -383,16 +383,10 @@ export component Panel inherits Window {
             text: root.switching; font-size: 25px; font-weight: 700;
             horizontal-alignment: center;
         }
-        if root.switching == "GL.iNet" : Label {
-            y: 218px; width: 220px; height: 22px; horizontal-alignment: center;
-            text: "Loading…"; color: #78b9ff; font-size: 14px;
-        }
-        if root.switching == "Mudi Slint" : Rectangle {
-            for i in 3 : Rectangle {
-                x: 102px + i * 14px; y: 225px; width: 8px; height: 8px;
-                border-radius: 4px;
-                background: i == floor(root.phase * 3) ? #50e3b3 : #34435b;
-            }
+        for i in 3 : Rectangle {
+            x: 102px + i * 14px; y: 225px; width: 8px; height: 8px;
+            border-radius: 4px;
+            background: i == floor(root.phase * 3) ? #50e3b3 : #34435b;
         }
     }
 }

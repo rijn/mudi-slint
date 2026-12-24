@@ -86,14 +86,13 @@ After running `mudi-slint-mode enable`, open [Settings](docs/screens/settings.pn
 | :---: | :---: | :---: |
 | ![Settings with Power and Switch to stock UI](docs/screens/settings.png) | ![Switch to GL.iNet or cancel and stay in Slint](docs/screens/confirm-stock.png) | ![Power off, reboot or cancel](docs/screens/power.png) |
 
-To return to Slint, **hold the power button for about 1.5 seconds and release**. The same gesture works in both directions. A full-screen notice identifies the target. Wait for that screen to appear before pressing again. The selected UI also starts at the next boot.
+To return to Slint, **hold the power button for about 1.5 seconds and release**. The same gesture works in both directions. Three dots light up from left to right below the destination name, one every 200 ms. Wait for the new screen to appear before pressing again. The selected UI also starts at the next boot.
 
 | Switching to GL.iNet | Switching to Slint |
 | :---: | :---: |
-| ![Switching to the stock screen](docs/screens/switch-stock.png) | ![Switching to Slint](docs/screens/switch-slint.png) |
-| The “Loading…” message stays visible until the stock UI draws its first frame. | Moving dots show that Slint is waiting for the stock UI to exit. |
+| ![Three loading dots below GL.iNet](docs/screens/switch-stock.gif) | ![Three loading dots below Mudi Slint](docs/screens/switch-slint.gif) |
 
-On the test GL-E5800 with firmware 4.10.4, the notice appeared within about half a second of the selector starting. The stock screen took about 14 seconds to draw and the return to Slint took about six seconds. Timings vary by firmware and load.
+On a GL-E5800 running firmware 4.10.4, the first dot appeared about 0.3 seconds after the switch started. The stock UI took about 13 seconds to appear and the return to Slint took about six seconds. Timings vary by firmware and load.
 
 | Gesture | Behavior |
 | --- | --- |
@@ -127,14 +126,14 @@ rustup target add aarch64-unknown-linux-musl
 (cd dist && shasum -a 256 -c *.sha256)
 ```
 
-The output is `dist/mudi-slint_0.2.11-1_aarch64_cortex-a53.ipk` and a checksum. The files are local build products. The package contains the ARM64 executable, display and button services, a watchdog, the screen selector and the third-party notices. The router does not need Python for either service. Router fonts are loaded in place from `/etc/gl_screen/language/ttf`.
+The output is `dist/mudi-slint_0.2.12-1_aarch64_cortex-a53.ipk` and a checksum. The files are local build products. The package contains the ARM64 executable, display and button services, a watchdog, the screen selector and the third-party notices. The router does not need Python for either service. Router fonts are loaded in place from `/etc/gl_screen/language/ttf`.
 
 ## Install and switch
 
 Tested on GL-E5800 firmware 4.10.4. Check the target first. Copy the IPK to the router's `/tmp` folder using your existing trusted SSH connection. Run these commands as root **on the router**.
 
 ```sh
-opkg install /tmp/mudi-slint_0.2.11-1_aarch64_cortex-a53.ipk
+opkg install /tmp/mudi-slint_0.2.12-1_aarch64_cortex-a53.ipk
 mudi-slint --check
 ```
 
@@ -154,7 +153,12 @@ Use `try` for a temporary preview or `enable` for persistent switching. Both sto
 
 The `mudi-slint-keys` service runs the [Rust button reader](src/buttons.rs) in a separate process. It listens passively for the power key and waits 220 ms after release to filter contact bounce. It stays active under both displays and ignores extra presses during a switch. The 90-second trial leaves persistent switching off.
 
-Use the selector to keep a single framebuffer owner. Keep the legacy `homebutton` service and toggle script inactive. The selector serializes changes with `flock`, waits for Slint's first frame or GL's ubus registration, and attempts to restore the last working display if startup fails. When GL lingers after a stop request, the selector pauses that outgoing process under procd supervision so the transition renderer can own the framebuffer until GL exits. The reverse switch leaves a single static frame for GL to replace. The permanent backup in `/etc/mudi-slint.previous` keeps the original service state across switches. A watchdog attempts to restore that backup if Slint exits unexpectedly. Keep SSH access available during initial testing.
+Keep the legacy `homebutton` service and toggle script inactive. The selector serializes changes with `flock` and attempts to restore the last working display if startup fails.
+
+- The **GL.iNet** service can register with ubus before drawing its first frame. The renderer checks that the entire previous frame is still visible before updating the dots. It stops on the first change or after 20 seconds.
+- When switching to **Slint**, the selector pauses the outgoing GL process under procd supervision while the dots animate. It waits for the old process to exit before starting Slint and checks for Slint's first frame.
+
+The permanent backup in `/etc/mudi-slint.previous` keeps the original service state across switches. A watchdog attempts to restore that backup if Slint exits unexpectedly. Keep SSH access available during initial testing.
 
 For upgrades, restore first, install the new package, check it and enable it again. To uninstall after restoring, run `opkg remove mudi-slint`. A vendor firmware upgrade may require reinstallation.
 
