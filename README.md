@@ -31,7 +31,7 @@ Tap the device count to open the device list directly. Tapping its header return
 
 ### Power indicator
 
-The upper-right corner shows a plug when the Mudi 7 runs on wired power without a battery. With a battery installed, the icon shows its level and a bolt when charging. Home and the lock screen also show the percentage when available. The dashboard checks battery presence separately from capacity so an empty battery still shows 0%.
+The power indicator appears only in the status bar on Home and the lock screen. It shows a plug when the Mudi 7 runs on wired power without a battery. With a battery installed, it shows the battery icon, the percentage when available and a bolt while charging. The dashboard checks battery presence separately from capacity so an empty battery still shows 0%.
 
 | Wired power only | Battery power | Low battery |
 | :---: | :---: | :---: |
@@ -104,14 +104,14 @@ rustup target add aarch64-unknown-linux-musl
 (cd dist && shasum -a 256 -c *.sha256)
 ```
 
-The output is `dist/mudi-slint_0.2.9-1_aarch64_cortex-a53.ipk` and a checksum. The files are local build products. The package contains the ARM64 executable, display and button services, a watchdog, the screen selector and the third-party notices. The router does not need Python for either service. Router fonts are loaded in place from `/etc/gl_screen/language/ttf`.
+The output is `dist/mudi-slint_0.2.10-1_aarch64_cortex-a53.ipk` and a checksum. The files are local build products. The package contains the ARM64 executable, display and button services, a watchdog, the screen selector and the third-party notices. The router does not need Python for either service. Router fonts are loaded in place from `/etc/gl_screen/language/ttf`.
 
 ## Install and switch
 
 Tested on GL-E5800 firmware 4.10.4. Check the target first. Copy the IPK to the router's `/tmp` folder using your existing trusted SSH connection. Run these commands as root **on the router**.
 
 ```sh
-opkg install /tmp/mudi-slint_0.2.9-1_aarch64_cortex-a53.ipk
+opkg install /tmp/mudi-slint_0.2.10-1_aarch64_cortex-a53.ipk
 mudi-slint --check
 ```
 
