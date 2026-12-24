@@ -2,9 +2,9 @@
 
 Mudi Slint is a Rust and Slint touchscreen dashboard for the GL.iNet Mudi 7 (GL-E5800). Check the active internet connection, inspect both SIM slots and manage Tailscale and OpenClash from the router’s 240 × 320 screen.
 
-The layout follows [MudiScreen 0.1.0](https://github.com/xarvel/MudiScreen). Slint draws directly to the RGB565 framebuffer without a desktop compositor or Go runtime.
+The UI draws on [MudiDashboard](https://github.com/robavionix/gl-e5800-dashboard) and [MudiScreen](https://github.com/xarvel/MudiScreen). Slint renders directly to the RGB565 framebuffer. Neither dashboard needs to be installed.
 
-[Network topology](#network-topology) · [Apps and traffic](#apps-and-traffic) · [Display switching](#power-button-and-display-switching) · [Build](#build) · [Install](#install-and-switch)
+[Network topology](#network-topology) · [Apps and traffic](#apps-and-traffic) · [Display switching](#power-button-and-display-switching) · [Dependencies](#dependencies) · [Build](#build) · [Install](#install-and-switch) · [References](#reference-projects-and-credits)
 
 | Home | Network topology | Traffic |
 | :---: | :---: | :---: |
@@ -73,10 +73,10 @@ The power indicator appears only in the status bar on Home and the lock screen. 
 | ![Connected Tailscale node and exit options](docs/screens/tailscale.png) | ![OpenClash mode and proxy groups](docs/screens/openclash.png) | ![VoLTE registration and recent calls](docs/screens/calls.png) |
 
 - **Traffic** includes Live, 1 hour and 24 hours, mobile usage, cap and billing date, devices and detail charts, services, hosts, connections, protocols and DNS. Live data starts at launch. Hourly and daily graphs use completed minute buckets. The SIM counter is measured from the first observation, so the first day is partial. Up to 40 daily SIM totals are checkpointed hourly in `/etc/mudi-slint-daily.json`. The data cap and billing date are saved in `/etc/mudi-slint.json`.
-- **SMS** displays the GL modem inbox and merges MudiVoLTE and spool messages. Read-all and deletion require confirmation. Deletion is available for GL modem records only. A changed record is rejected before deletion. There is no sender or dialer.
+- **SMS** reads the GL modem inbox directly. It also merges messages from MudiVoLTE and the local SMS spool when available. Read-all and deletion require confirmation. Deletion is available for GL modem records only. A changed record is rejected before deletion. There is no sender or dialer.
 - **Tailscale** displays node status and exit choices, supports disabling or selecting an online exit and advertising this router as an exit. GL LAN, WAN and masquerade settings are preserved. Web sign-in and tailnet admin approval remain separate.
 - **OpenClash** displays installation and service state. When present it supports mode changes, manual proxy groups, node choices, session totals, cache flush and subscription updates. The controller is local. The plugin must already be installed and configured. The active plugin UI was verified with fixtures.
-- **Calls** displays MudiVoLTE state, saved missed calls and up to 50 observed incoming or outgoing calls. The latter live in RAM and can miss very short calls. Opening call history never dials a number.
+- **Calls** requires [MudiVoLTE](https://github.com/xarvel/MudiVoLTE). It shows VoLTE registration, saved missed calls and up to 50 incoming or outgoing calls observed while Slint is running. These live entries stay in RAM and can miss very short calls. The page is read-only.
 
 ## Power button and display switching
 
@@ -116,6 +116,33 @@ The Slint renderer has different glyph rasterization, vector icons and chart ant
 
 The traffic collector reads existing interface counters, GL client statistics, the kernel connection table and dnsmasq counters. It does not capture packets, inspect TLS handshakes, request DNS logs or send telemetry. Hostnames can come from matching metadata already available to the local OpenClash controller. Otherwise the list shows IPs and protocol-based classifications. Category coverage and DNS details are narrower than the upstream analyzer. Device addresses, flow data and hostnames stay in RAM. Anyone with an unlocked display can see these data and the inbox. Use care with controls that can interrupt connectivity.
 
+## Dependencies
+
+### Router requirements
+
+Mudi Slint targets the **GL.iNet Mudi 7 (GL-E5800)** running GL.iNet's OpenWrt firmware. It was tested on **4.10.4**. The dashboard uses GL.iNet services that a generic OpenWrt image may lack.
+
+- **Display and input** use the 240 × 320 RGB565 framebuffer, touchscreen, power key, backlight and GL fonts. Keep the stock screen package installed for its fonts, display PIN settings and the option to switch back. See the [hardware checks](src/check.rs).
+- **System integration** uses OpenWrt's `procd`, `ubus`, `uci`, GL.iNet RPC modules, Lua (`ubus`, `uci`, `cjson` and `luci.jsonc`) and utilities including `curl`, `timeout`, `flock` and `jsonfilter`. The IPK expects these on the router.
+- **Network and traffic** read GL Multi-WAN, cellular and client services locally. Connection details use kernel conntrack data. DNS counters come from `dnsmasq` when available. The map works without the Mudi Panel web app.
+
+### Optional integrations
+
+Install only the services you want to use. The Mudi Slint IPK does not bundle them.
+
+| Feature | What it needs | How Slint uses it |
+| --- | --- | --- |
+| Calls | [MudiVoLTE](https://github.com/xarvel/MudiVoLTE) or a compatible build such as [this fork](https://github.com/rijn/MudiVoLTE) | Reads line and call state from `/var/run/mudi-volte/state.json` and missed calls from `/etc/mudi-volte/missed.jsonl`. |
+| SMS | GL.iNet's modem service for the built-in inbox | Works without MudiVoLTE. If present, `mudi-volte sms --json` and local spool files add messages. Only modem records support deletion. |
+| Tailscale | [Tailscale](https://github.com/tailscale/tailscale) signed in on the router | Reads `tailscale status --json`. Exit node changes use GL.iNet's Tailscale settings API. |
+| OpenClash | [OpenClash](https://github.com/vernesong/OpenClash) installed and configured | Uses the service and UCI for settings. Proxy groups, node choices and connection totals require its local controller. |
+
+See [the firmware adapters](src/router.rs) and [traffic collector](src/traffic.rs) for the exact data sources.
+
+### Rust libraries
+
+[Slint](https://github.com/slint-ui/slint) renders the UI in software. The other direct crates are `fontique` for Linux font discovery, `serde_json` for service data, `chrono` for dates, `libc` for system calls and `png` for screenshot export. Cargo resolves these at build time from [Cargo.toml](Cargo.toml) and [Cargo.lock](Cargo.lock). The router needs no Rust, Go or Python runtime.
+
 ## Build
 
 Use Rust 1.89 or later, Cargo, rustup and Python 3 on the build host. The build uses the bundled Rust linker and the musl standard library. The pinned lockfile and Cargo environment embed the SVG assets at build time.
@@ -123,17 +150,19 @@ Use Rust 1.89 or later, Cargo, rustup and Python 3 on the build host. The build 
 ```sh
 rustup target add aarch64-unknown-linux-musl
 ./scripts/build.sh
-(cd dist && shasum -a 256 -c *.sha256)
+(cd dist && shasum -a 256 -c mudi-slint_0.2.12-2_aarch64_cortex-a53.ipk.sha256)
 ```
 
-The output is `dist/mudi-slint_0.2.12-1_aarch64_cortex-a53.ipk` and a checksum. The files are local build products. The package contains the ARM64 executable, display and button services, a watchdog, the screen selector and the third-party notices. The router does not need Python for either service. Router fonts are loaded in place from `/etc/gl_screen/language/ttf`.
+The output is `dist/mudi-slint_0.2.12-2_aarch64_cortex-a53.ipk` and a checksum. The package contains the ARM64 executable, display and button services, a watchdog, the screen selector and the third-party notices. It loads fonts from `/etc/gl_screen/language/ttf` on the router.
+
+**Before sharing an IPK**, use a fresh build. The build script remaps local source and Cargo paths. Packaging stops if it detects a known host path in the executable, service files or package metadata. Earlier IPKs in `dist/` are left untouched and may contain local paths.
 
 ## Install and switch
 
 Tested on GL-E5800 firmware 4.10.4. Check the target first. Copy the IPK to the router's `/tmp` folder using your existing trusted SSH connection. Run these commands as root **on the router**.
 
 ```sh
-opkg install /tmp/mudi-slint_0.2.12-1_aarch64_cortex-a53.ipk
+opkg install /tmp/mudi-slint_0.2.12-2_aarch64_cortex-a53.ipk
 mudi-slint --check
 ```
 
@@ -169,6 +198,7 @@ cargo fmt --check
 cargo test --locked
 cargo clippy --locked --all-targets -- -D warnings
 python3 tests/test_modes.py
+python3 -B tests/test_build_paths.py
 cargo run --locked -- --demo target/previews
 ```
 
@@ -178,10 +208,10 @@ The UI model and hit regions are built together in [screens.rs](src/screens.rs).
 
 The tests exercise home and list geometry, scroll and tap handling, GL passcode settings, lock state, uplink order and health, map navigation, confirmation checks, traffic calculations, SMS decoding, exit-node constraints, node selectors, button timing, bidirectional switching, boot selection and service rollback. On-device checks deliberately avoid live changes to the modem, inbox, power and routing.
 
-## Credits and notices
+## Reference projects and credits
 
-The page layout, colors and information hierarchy follow [MudiScreen](https://github.com/xarvel/MudiScreen). See the upstream [notice](docs/upstream/NOTICE) and [PolyForm Noncommercial License 1.0.0](docs/upstream/LICENSE) included here and in the IPK.
+- [MudiDashboard / GL-E5800 Touch Dashboard](https://github.com/robavionix/gl-e5800-dashboard) and [the six-page fork](https://github.com/rijn/gl-e5800-dashboard) inspired the dashboard controls and the Tailscale, OpenClash, Calls and SMS views. The [GL Lua adapter](src/gl.lua) is adapted from the upstream dashboard under its [MIT license](docs/dashboard-LICENSE).
+- [MudiScreen 0.1.0](https://github.com/xarvel/MudiScreen) guided the screen hierarchy, layout and color palette. See the [upstream notice](docs/upstream/NOTICE) and [PolyForm Noncommercial License 1.0.0](docs/upstream/LICENSE) included here and in the IPK.
+- **Mudi Panel** inspired the network topology view. Slint builds the map from [local router data](src/topology.lua).
 
 Required Notice: Copyright (c) 2026 Arthur Valiullin (https://github.com/xarvel)
-
-The GL Lua compatibility adapter was adapted from [gl-e5800-dashboard](https://github.com/robavionix/gl-e5800-dashboard) under its [MIT license](docs/dashboard-LICENSE). Calls and messages integrate with [MudiVoLTE](https://github.com/rijn/MudiVoLTE).

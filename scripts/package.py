@@ -7,6 +7,8 @@ import re
 import sys
 import tarfile
 
+from build_paths import check_paths
+
 
 def archive(files):
     buffer = io.BytesIO()
@@ -33,6 +35,7 @@ binary = Path(sys.argv[1]).read_bytes()
 if binary[:6] != b"\x7fELF\x02\x01" or binary[18:20] != b"\xb7\x00":
     raise SystemExit("Expected a little-endian ARM64 ELF")
 version = re.search(r'^version = "([^"]+)"', Path("Cargo.toml").read_text(), re.M)[1]
+version += "-2"
 arch = "aarch64_cortex-a53"
 files = {
     "usr/bin/mudi-slint": (binary, 0o755),
@@ -45,7 +48,7 @@ files = {
     "usr/share/mudi-slint/dashboard-LICENSE": (Path("docs/dashboard-LICENSE").read_bytes(), 0o644),
 }
 metadata = f"""Package: mudi-slint
-Version: {version}-1
+Version: {version}
 Architecture: {arch}
 Maintainer: rijn
 Section: utils
@@ -53,17 +56,19 @@ Priority: optional
 Installed-Size: {sum(len(content) for content, mode in files.values())}
 Description: Rust and Slint touchscreen for GL-E5800. Activate with mudi-slint-mode.
 """
-control = archive({
+control_files = {
     "control": (metadata.encode(), 0o644),
     "postinst": (b"#!/bin/sh\nexit 0\n", 0o755),
     "prerm": (Path("package/prerm").read_bytes(), 0o755),
-})
+}
+check_paths(files)
+check_paths(control_files)
 ipk = archive({
     "debian-binary": (b"2.0\n", 0o644),
-    "control.tar.gz": (control, 0o644),
+    "control.tar.gz": (archive(control_files), 0o644),
     "data.tar.gz": (archive(files), 0o644),
 })
-out = Path("dist") / f"mudi-slint_{version}-1_{arch}.ipk"
+out = Path("dist") / f"mudi-slint_{version}_{arch}.ipk"
 out.parent.mkdir(exist_ok=True)
 out.write_bytes(ipk)
 digest = hashlib.sha256(ipk).hexdigest()
