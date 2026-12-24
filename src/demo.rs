@@ -6,9 +6,7 @@ pub fn data() -> Data {
         date: "Saturday, November 21.".into(),
         clients: 3,
         firmware: "4.10.4".into(),
-        battery: Some(92),
-        charging: true,
-        plugged: true,
+        power: PowerStatus { battery_present: true, percent: Some(92), charging: true, plugged: true },
         wifi: Wifi { repeater: "Loft".into(), portal: false },
         topology: crate::topology::Topology::parse(
             &serde_json::json!({"mode":"failover","role":"wan","link":false,

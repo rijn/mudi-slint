@@ -1,4 +1,4 @@
-export enum Glyph { signal, monitor, tailscale, tailscale-active, clash, clash-active, messages, wifi, settings, grid, home, sim, right, back, call, check, power, bolt, devices, lock, dot, info, erase, shift, globe }
+export enum Glyph { signal, monitor, tailscale, tailscale-active, clash, clash-active, messages, wifi, settings, grid, home, sim, right, back, call, check, power, bolt, plug, devices, lock, dot, info, erase, shift, globe }
 export component Icon inherits Image {
     in property <Glyph> symbol;
     source: symbol == Glyph.signal ? @image-url("icons/signal.svg") :
@@ -24,5 +24,6 @@ export component Icon inherits Image {
         symbol == Glyph.info ? @image-url("icons/info.svg") :
         symbol == Glyph.erase ? @image-url("icons/erase.svg") :
         symbol == Glyph.shift ? @image-url("icons/shift.svg") :
+        symbol == Glyph.plug ? @image-url("icons/plug.svg") :
         symbol == Glyph.bolt ? @image-url("icons/bolt.svg") : @image-url("icons/globe.svg");
 }

@@ -287,6 +287,7 @@ pub fn run() -> Result<()> {
         thread::spawn(move || sample(tx, flags));
     }
     let mut data = Data {
+        power: router::power_status(),
         clock: crate::model::local_time(router::now_secs(), "%H:%M"),
         date: crate::model::local_time(router::now_secs(), "%A, %B %-d."),
         ..Data::default()
@@ -364,6 +365,7 @@ pub fn run() -> Result<()> {
                 action = Action::None;
                 display.ui.set_pressed(-1);
                 if screen.asleep {
+                    data.power = router::power_status();
                     data.clock = crate::model::local_time(router::now_secs(), "%H:%M");
                     data.date = crate::model::local_time(router::now_secs(), "%A, %B %-d.");
                     screen.sleep(false, &nav)?;

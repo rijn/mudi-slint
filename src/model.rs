@@ -11,14 +11,20 @@ pub struct Data {
     pub clients: usize,
     pub date: String,
     pub firmware: String,
-    pub charging: bool,
+    pub power: PowerStatus,
     pub web_ru: bool,
     pub ts: Tail,
     pub oc: Clash,
     pub phone: Phone,
     pub clock: String,
-    pub battery: Option<i32>,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct PowerStatus {
+    pub battery_present: bool,
+    pub percent: Option<u8>,
     pub plugged: bool,
+    pub charging: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

@@ -608,9 +608,10 @@ impl Layout {
         );
         ui.set_wan(wan(d).into());
         ui.set_bars(d.cell.bars);
-        ui.set_battery(d.battery.unwrap_or(-1));
-        ui.set_plugged(d.plugged);
-        ui.set_charging(d.charging);
+        ui.set_battery_present(d.power.battery_present);
+        ui.set_battery(d.power.percent.map_or(-1, i32::from));
+        ui.set_plugged(d.power.plugged);
+        ui.set_charging(d.power.charging);
         ui.set_header(self.header);
         ui.set_offset(nav.offset);
         ui.set_limit(self.limit);
@@ -1084,14 +1085,14 @@ fn internet(l: &mut Layout, d: &Data) {
 }
 fn router_info(l: &mut Layout, d: &Data) {
     l.section("Router");
-    if let Some(b) = d.battery {
+    if let Some(b) = d.power.percent {
         l.info(
             "Battery",
             &format!(
                 "{b}%{}",
-                if d.charging {
+                if d.power.charging {
                     ", charging"
-                } else if d.plugged {
+                } else if d.power.plugged {
                     ", plugged in"
                 } else {
                     ""

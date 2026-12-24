@@ -560,7 +560,6 @@ pub fn collect(d: &mut Data, phone_page: bool) {
         .max(0) as usize;
     d.firmware = file("/etc/glversion");
     d.web_ru = uci("oui-httpd.main.lang") == "ru";
-    d.charging = false;
     if let Ok(rows) = modem_sms() {
         d.phone.sms_ok = true;
         d.phone.unread = rows.iter().filter(|m| m.unread).count();
@@ -585,21 +584,37 @@ pub fn collect(d: &mut Data, phone_page: bool) {
             .records
             .sort_by_key(|m| std::cmp::Reverse(m.item.stamp));
     }
-    d.battery = None;
-    d.plugged = false;
-    if let Ok(entries) = fs::read_dir("/sys/class/power_supply") {
-        for f in entries.flatten() {
-            let get = |k: &str| file(&format!("{}/{k}", f.path().display()));
-            d.charging |= get("status") == "Charging";
-            match get("type").as_str() {
-                "Battery" if get("present") != "0" => {
-                    d.battery = get("capacity").parse::<i32>().ok().map(|v| v.clamp(0, 100))
-                }
-                "USB" | "Mains" if get("online") == "1" => d.plugged = true,
-                _ => (),
+    d.power = power_status();
+}
+
+// An unpopulated E5800 battery gauge still reports capacity=0. Check
+// presence before trusting capacity, independently of the USB supply.
+fn read_supply(power: &mut PowerStatus, get: impl Fn(&str) -> String) {
+    match get("type").as_str() {
+        "Battery" if get("present") != "0" => {
+            power.battery_present = true;
+            power.percent = get("capacity").parse::<u8>().ok().filter(|v| *v <= 100);
+            power.charging |= get("status") == "Charging";
+        }
+        kind if kind == "Mains" || kind == "USB" || kind.starts_with("USB_") => {
+            if get("online") == "1" {
+                power.plugged = true;
+                power.charging |= get("status") == "Charging";
             }
         }
+        _ => (),
     }
+}
+pub fn power_status() -> PowerStatus {
+    let mut power = PowerStatus::default();
+    if let Ok(entries) = fs::read_dir("/sys/class/power_supply") {
+        for f in entries.flatten() {
+            let path = f.path();
+            read_supply(&mut power, |key| file(&format!("{}/{key}", path.display())));
+        }
+    }
+    power.charging &= power.battery_present;
+    power
 }
 #[derive(Default)]
 pub struct Sampler {
@@ -860,6 +875,52 @@ pub fn unlock(pin: &str) -> Outcome<bool> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn power_distinguishes_empty_gauge_from_a_discharged_battery() {
+        let mut power = PowerStatus::default();
+        let supply =
+            |p: &mut PowerStatus, values: Value| read_supply(p, |key| string(&values[key]));
+        supply(
+            &mut power,
+            json!({"type":"USB","online":"1","status":"Not charging"}),
+        );
+        supply(
+            &mut power,
+            json!({"type":"Battery","present":"0","capacity":"0"}),
+        );
+        supply(&mut power, json!({"type":"Mains","online":"0"}));
+        assert_eq!(
+            power,
+            PowerStatus {
+                plugged: true,
+                ..Default::default()
+            }
+        );
+        supply(
+            &mut power,
+            json!({"type":"Battery","present":"1","capacity":"0"}),
+        );
+        assert!(power.battery_present && power.plugged && !power.charging);
+        assert_eq!(power.percent, Some(0));
+    }
+    #[test]
+    fn battery_presence_survives_missing_capacity_and_usb_charging() {
+        let mut power = PowerStatus::default();
+        read_supply(&mut power, |k| {
+            string(&json!({"type":"Battery","present":"1"})[k])
+        });
+        assert!(power.battery_present && !power.plugged);
+        assert_eq!(power.percent, None);
+        read_supply(&mut power, |k| {
+            string(&json!({"type":"USB","online":"1","status":"Charging"})[k])
+        });
+        assert!(power.battery_present && power.plugged && power.charging);
+        read_supply(&mut power, |k| {
+            string(&json!({"type":"Battery","present":"1","capacity":"72"})[k])
+        });
+        assert_eq!(power.percent, Some(72));
+        assert!(power.charging);
+    }
     #[test]
     fn sim_rows_are_keyed_by_slot_and_register_independently() {
         use Registration::*;

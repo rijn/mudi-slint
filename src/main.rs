@@ -109,6 +109,38 @@ fn preview(folder: &Path) -> Result<()> {
         display.png(&folder.join(format!("{name}.png")))?;
     }
     nav.go(screens::Page::Home);
+    let mut powered = d.clone();
+    powered.meter.iface = "wlan4".into();
+    for (name, power) in [
+        (
+            "home-usb",
+            model::PowerStatus {
+                plugged: true,
+                ..Default::default()
+            },
+        ),
+        (
+            "home-battery",
+            model::PowerStatus {
+                battery_present: true,
+                percent: Some(63),
+                ..Default::default()
+            },
+        ),
+        (
+            "home-low",
+            model::PowerStatus {
+                battery_present: true,
+                percent: Some(10),
+                ..Default::default()
+            },
+        ),
+    ] {
+        powered.power = power;
+        layout(&mut nav, &powered).paint(&display.ui, &nav, &powered);
+        display.render();
+        display.png(&folder.join(format!("{name}.png")))?;
+    }
     let mut home = d;
     for (name, tailscale, clash, unread) in [
         ("home-idle", false, false, 0),
