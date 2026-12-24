@@ -124,6 +124,7 @@ pub fn screens(d: &Data) -> Vec<(&'static str, Page)> {
         ("pages", Pages),
         ("wifi", Wifi),
         ("settings", Settings),
+        ("power", Power),
         ("exits", Exits),
         ("groups", Groups),
         ("nodes", Nodes("Streaming".into())),

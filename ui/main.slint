@@ -112,7 +112,7 @@ export component Panel inherits Window {
     in property <int> bars;
     in property <int> battery;
     in property <bool> plugged;
-    in property <int> current;
+    in property <bool> at-home;
     in property <int> offset;
     in property <int> limit;
     in property <int> pressed: -1;
@@ -120,7 +120,7 @@ export component Panel inherits Window {
     in property <[int]> down;
     in property <[int]> up;
     in property <string> notice;
-    Icon { x: 8px; y: 9px; width: 17px; height: 17px; symbol: root.current == 0 ? grid : back; colorize: #59a7ff; }
+    Icon { x: 8px; y: 9px; width: 17px; height: 17px; symbol: root.at-home ? grid : back; colorize: #59a7ff; }
     Label { x: 31px; y: 0; width: 115px; height: 35px; font-size: 16px; font-weight: 600; text: root.heading; }
     Label { x: 147px; y: 1px; width: 23px; height: 33px; font-size: 11px; horizontal-alignment: right; text: root.network; }
     for i in 4 : Rectangle {
@@ -138,7 +138,7 @@ export component Panel inherits Window {
         if root.plugged : Icon { symbol: bolt; width: 10px; height: 10px; colorize: white; }
     }
     Rectangle {
-        x: 0; y: 35px; width: 240px; height: root.current >= 0 ? 271px : 285px; clip: true;
+        x: 0; y: 35px; width: 240px; height: parent.height - self.y; clip: true;
         Rectangle {
             x: 0; y: -root.offset * 1px; width: parent.width; height: parent.height + root.limit * 1px;
             for cell[i] in root.tiles: Card {
@@ -149,13 +149,6 @@ export component Panel inherits Window {
             x: 236px; y: (parent.height - self.height) * root.offset / max(1, root.limit);
             width: 2px; height: max(14px, parent.height * (parent.height / (parent.height + root.limit * 1px)));
             background: #596d8d; border-radius: 1px;
-        }
-    }
-    if root.current >= 0 : Rectangle {
-        x: 90px; y: 306px; width: 60px; height: 14px;
-        for i in 6: Rectangle {
-            x: 3px + i * 10px; width: 5px; height: 5px; border-radius: 2.5px;
-            background: i == root.current ? #53a6ff : #35435a;
         }
     }
     if root.notice != "" : Rectangle {

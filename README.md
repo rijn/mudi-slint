@@ -12,14 +12,14 @@ These previews use fictional data, including the list of proxy servers. They wer
 
 ## Using the display
 
-- Tap the time or a main page title to open the two-row, three-column page picker. The back arrow returns to the parent screen.
-- Swipe horizontally between **Home**, **Active SIM**, **Monitor**, **OpenClash**, **Tailscale** and **Calls & SMS**. Swipe right in a submenu to return. Drag vertically to scroll.
-- Short-press the power key to sleep or wake. Hold for about a second and release to open Settings. The default idle timeout is 60 seconds. Sleep returns to Home. Brightness and idle settings are session preferences.
+- Tap a card or icon on Home to open a child screen. Tap the back arrow or the title to return one level. The top-left clock still opens a two-row, three-column shortcut menu.
+- Drag vertically to scroll a list. Horizontal drags cancel the tap and keep the current view. Returning from an item restores the parent list position.
+- Short-press the power key to sleep or wake. Hold for about a second and release to open Power. The default idle timeout is 60 seconds. Sleep returns to Home. Brightness and idle settings are session preferences.
 - Review the confirmation screen before applying changes. Changes to Wi-Fi, mobile data, routing or power can disconnect your management session. Anyone with physical access to the screen can read messages and confirm these actions.
 
 | Page | Features |
 | --- | --- |
-| Home | Carrier, radio technology, active SIM, aggregated bands, SIM usage and current WAN rates. Shortcuts open the three service pages, Wi-Fi, Settings and the page picker. |
+| Home | Carrier, radio technology, active SIM, aggregated bands, SIM usage and current WAN rates. Shortcuts open the three service pages, Wi-Fi, Settings and Power. |
 | Active SIM | Prioritize slot 1 or slot 2/eSIM, control mobile data, airplane mode and roaming when the firmware exposes those settings. See radio quality, SIM usage and IMS status. Slot priority does not provision an eSIM. |
 | Monitor | Two series on a shared scale for the last 34 samples, plus CPU, RAM, temperature and uptime. Rates follow the lowest-metric IPv4 default route, which can be a repeater. The SIM counter comes from the modem. |
 | OpenClash | Start or stop, switch Rule / Global / Direct, select a group and node, see session totals, flush DNS and fake-IP caches, and update subscriptions. Requires an existing installation, curl and a reachable local controller. Only manual Selector groups can be changed. |
@@ -39,14 +39,14 @@ rustup target add aarch64-unknown-linux-musl
 (cd dist && shasum -a 256 -c *.sha256)
 ```
 
-The output is `dist/mudi-slint_0.1.0-1_aarch64_cortex-a53.ipk` and a checksum. The files are local build products. The package contains the ARM64 executable, a procd service, a watchdog, the screen selector and the dashboard attribution. Router fonts are loaded in place from `/etc/gl_screen/language/ttf`.
+The output is `dist/mudi-slint_0.1.1-1_aarch64_cortex-a53.ipk` and a checksum. The files are local build products. The package contains the ARM64 executable, a procd service, a watchdog, the screen selector and the dashboard attribution. Router fonts are loaded in place from `/etc/gl_screen/language/ttf`.
 
 ## Install and switch
 
 Tested on GL-E5800 firmware 4.10.4. Check the target first. Copy the IPK to the router's `/tmp` folder using your existing trusted SSH connection. Run these commands as root **on the router**.
 
 ```sh
-opkg install /tmp/mudi-slint_0.1.0-1_aarch64_cortex-a53.ipk
+opkg install /tmp/mudi-slint_0.1.1-1_aarch64_cortex-a53.ipk
 mudi-slint --check
 ```
 

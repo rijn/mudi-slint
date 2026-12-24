@@ -2,6 +2,7 @@ use crate::{model::*, Glyph, Kind, Panel, Tile};
 use slint::{Color, Model, ModelRc};
 
 pub const HEADER: i32 = 35;
+pub const VIEWPORT: i32 = crate::HEIGHT as i32 - HEADER;
 const WHITE: u32 = 0xe8f0ff;
 const BLUE: u32 = 0x469fff;
 const VIOLET: u32 = 0xc291ff;
@@ -23,6 +24,7 @@ pub enum Page {
     Pages,
     Wifi,
     Settings,
+    Power,
     Vpn,
     Exits,
     Groups,
@@ -30,7 +32,7 @@ pub enum Page {
     Detail(Entry),
     Confirm(Change),
 }
-pub const MAIN: [Page; 6] = [
+pub const SHORTCUTS: [Page; 6] = [
     Page::Home,
     Page::Sim,
     Page::Monitor,
@@ -39,9 +41,6 @@ pub const MAIN: [Page; 6] = [
     Page::Phone,
 ];
 impl Page {
-    pub fn index(&self) -> i32 {
-        MAIN.iter().position(|p| p == self).map_or(-1, |i| i as i32)
-    }
     pub fn title(&self) -> &str {
         match self {
             Self::Home => "Home",
@@ -53,6 +52,7 @@ impl Page {
             Self::Pages => "Pages",
             Self::Wifi => "Wi-Fi",
             Self::Settings => "Settings",
+            Self::Power => "Power",
             Self::Vpn => "WireGuard",
             Self::Exits => "Exit nodes",
             Self::Groups => "Proxy groups",
@@ -76,7 +76,7 @@ impl Page {
             Self::Tail => (Glyph::Tailscale, BLUE),
             Self::Phone => (Glyph::Messages, MINT),
             Self::Wifi => (Glyph::Wifi, BLUE),
-            Self::Pages => (Glyph::Grid, VIOLET),
+            Self::Power => (Glyph::Power, RED),
             _ => (Glyph::Settings, MUTED),
         }
     }
@@ -113,7 +113,7 @@ impl Nav {
         }
     }
     pub fn go(&mut self, page: Page) {
-        if page.index() >= 0 {
+        if page == Page::Home {
             self.stack.clear();
         } else {
             self.stack.push((self.page.clone(), self.offset));
@@ -123,14 +123,6 @@ impl Nav {
     }
     pub fn back(&mut self) {
         (self.page, self.offset) = self.stack.pop().unwrap_or_default();
-    }
-    pub fn swipe(&mut self, left: bool) {
-        let i = self.page.index();
-        if i >= 0 {
-            self.go(MAIN[(i as usize + if left { 1 } else { 5 }) % 6].clone());
-        } else if !left {
-            self.back();
-        }
     }
     pub fn handle(&mut self, action: Action) -> Option<Action> {
         match action {
@@ -305,19 +297,14 @@ impl Layout {
         if y < HEADER {
             return (
                 -1,
-                if x < 30 && nav.page != Page::Home {
-                    Action::Back
-                } else if x < 148 && nav.page.index() >= 0 {
-                    Action::Go(Page::Pages)
-                } else if x < 148 {
-                    Action::Back
-                } else {
+                if x >= 148 {
                     Action::None
+                } else if nav.page == Page::Home {
+                    Action::Go(Page::Pages)
+                } else {
+                    Action::Back
                 },
             );
-        }
-        if y >= 306 && nav.page.index() >= 0 {
-            return (-1, Action::None);
         }
         let y = y - HEADER + nav.offset;
         for (i, t) in self.tiles.iter().enumerate() {
@@ -343,7 +330,7 @@ impl Layout {
         ui.set_bars(d.cell.bars);
         ui.set_battery(d.battery.unwrap_or(-1));
         ui.set_plugged(d.plugged);
-        ui.set_current(nav.page.index());
+        ui.set_at_home(nav.page == Page::Home);
         ui.set_offset(nav.offset);
         ui.set_limit(self.limit);
         // Keep the Slint model in place on periodic refreshes. A rate change
@@ -414,11 +401,11 @@ pub fn layout(nav: &mut Nav, d: &Data) -> Layout {
                 VIOLET,
                 Go(Monitor),
             );
-            l.grid(&[Tail, Clash, Phone, Wifi, Settings, Pages], 64, None);
+            l.grid(&[Tail, Clash, Phone, Wifi, Settings, Power], 71, None);
         }
         Pages => {
             l.section("Jump to page");
-            l.grid(&MAIN, 115, nav.stack.last().map(|p| &p.0));
+            l.grid(&SHORTCUTS, 115, nav.stack.last().map(|p| &p.0));
         }
         Sim => {
             l.hero(
@@ -763,11 +750,31 @@ pub fn layout(nav: &mut Nav, d: &Data) -> Layout {
                 ("5 min", nav.timeout == 300, Action::Timeout(300)),
             ]);
             l.link("WireGuard", "", Go(Vpn));
-            l.link("Sleep now", "", Action::Sleep);
-            l.buttons(&[
-                ("Restart", false, Ask(Change::Reboot)),
-                ("Power off", false, Ask(Change::PowerOff)),
-            ]);
+            l.link("Power", "", Go(Power));
+        }
+        Power => {
+            l.hero(
+                "Sleep display",
+                "Power button to wake",
+                Glyph::Power,
+                BLUE,
+                Action::Sleep,
+            );
+            l.section("Router");
+            l.hero(
+                "Restart",
+                "Disconnects all clients",
+                Glyph::Power,
+                AMBER,
+                Ask(Change::Reboot),
+            );
+            l.hero(
+                "Power off",
+                "Shut down the router",
+                Glyph::Power,
+                RED,
+                Ask(Change::PowerOff),
+            );
         }
         Confirm(change) => {
             l.hero(
@@ -784,7 +791,7 @@ pub fn layout(nav: &mut Nav, d: &Data) -> Layout {
             ]);
         }
     }
-    l.limit = (l.y - if nav.page.index() >= 0 { 271 } else { 285 }).max(0);
+    l.limit = (l.y - VIEWPORT).max(0);
     nav.offset = nav.offset.clamp(0, l.limit);
     l
 }

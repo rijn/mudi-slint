@@ -23,13 +23,10 @@ fn home_title_opens_two_rows_of_three_destinations() {
         assert_eq!(
             menu.hit(&nav, c.px + c.wide / 2, HEADER + c.py + c.tall / 2)
                 .1,
-            Action::Go(MAIN[i].clone())
+            Action::Go(SHORTCUTS[i].clone())
         );
     }
     nav.back();
-    nav.swipe(false);
-    assert_eq!(nav.page, Page::Phone);
-    nav.swipe(true);
     assert_eq!(nav.page, Page::Home);
 }
 #[test]
@@ -39,7 +36,7 @@ fn all_screens_have_non_overlapping_hit_regions() {
         let mut nav = Nav::new();
         nav.go(page);
         let view = layout(&mut nav, &d);
-        let viewport = if nav.page.index() >= 0 { 271 } else { 285 };
+        let viewport = VIEWPORT;
         for (i, t) in view.tiles.iter().enumerate() {
             assert!(t.px >= 0 && t.px + t.wide <= 240);
             assert!(t.py >= 0 && t.py + t.tall <= viewport + view.limit);
@@ -95,7 +92,7 @@ fn node_selection_preserves_exact_name_and_group() {
 fn a_swipe_or_scroll_never_becomes_a_tap() {
     let mut drag = Drag::new(135, 120, 0);
     drag.update(32, 130, 400);
-    assert_eq!(drag.finish(), Gesture::Swipe(true));
+    assert_eq!(drag.finish(), Gesture::Cancel);
     let mut drag = Drag::new(135, 210, 15);
     assert_eq!(drag.update(132, 30, 100), 100);
     assert_eq!(drag.finish(), Gesture::Cancel);
@@ -191,4 +188,52 @@ fn monitor_uses_a_shared_scale_and_a_rolling_window() {
     assert_eq!(m.samples.len(), 34);
     let (a, b) = m.graph();
     assert_eq!((a[33], b[33]), (64, 32));
+}
+
+#[test]
+fn titles_pop_one_parent_at_a_time_and_preserve_scroll() {
+    let mut nav = Nav::new();
+    let d = demo::data();
+    for page in [Page::Clash, Page::Groups, Page::Nodes("Streaming".into())] {
+        nav.go(page);
+    }
+    for parent in [Page::Groups, Page::Clash, Page::Home] {
+        let v = layout(&mut nav, &d);
+        let title = v.hit(&nav, 69, 19).1;
+        assert_eq!(title, Action::Back);
+        assert_eq!(title, v.hit(&nav, 12, 19).1);
+        nav.handle(title);
+        assert_eq!(nav.page, parent);
+    }
+    nav.go(Page::Settings);
+    nav.go(Page::Power);
+    nav.back();
+    assert_eq!(nav.page, Page::Settings);
+    nav.go(Page::Home);
+    nav.back();
+    assert_eq!(nav.page, Page::Home);
+    nav.go(Page::Phone);
+    nav.offset = 54;
+    nav.go(Page::Detail(d.phone.sms[0].clone()));
+    nav.back();
+    assert_eq!(nav.offset, 54);
+}
+#[test]
+fn shortcut_entry_returns_through_the_picker() {
+    let mut nav = Nav::new();
+    nav.go(Page::Pages);
+    nav.go(Page::Tail);
+    nav.go(Page::Exits);
+    for parent in [Page::Tail, Page::Pages, Page::Home] {
+        nav.back();
+        assert_eq!(nav.page, parent);
+    }
+}
+#[test]
+fn horizontal_drags_in_either_direction_are_inert() {
+    for x in [0, 239] {
+        let mut drag = Drag::new(120, 100, 42);
+        assert_eq!(drag.update(x, 102, 150), 42);
+        assert_eq!(drag.finish(), Gesture::Cancel);
+    }
 }

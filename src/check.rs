@@ -61,11 +61,13 @@ pub fn check() -> Result<()> {
     );
     let mut elapsed = vec![];
     for _ in 0..3 {
-        for p in
-            screens::MAIN
-                .into_iter()
-                .chain([Page::Pages, Page::Wifi, Page::Settings, Page::Exits])
-        {
+        for p in screens::SHORTCUTS.into_iter().chain([
+            Page::Pages,
+            Page::Wifi,
+            Page::Settings,
+            Page::Power,
+            Page::Exits,
+        ]) {
             nav.go(p);
             let start = Instant::now();
             screens::layout(&mut nav, &d).paint(&display.ui, &nav, &d);

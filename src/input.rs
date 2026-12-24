@@ -57,12 +57,10 @@ impl Finger {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Gesture {
     Tap,
-    Swipe(bool),
     Cancel,
 }
 pub struct Drag {
     start: (i32, i32),
-    delta: (i32, i32),
     moved: bool,
     offset: i32,
 }
@@ -70,14 +68,12 @@ impl Drag {
     pub fn new(x: i32, y: i32, offset: i32) -> Self {
         Self {
             start: (x, y),
-            delta: (0, 0),
             moved: false,
             offset,
         }
     }
     pub fn update(&mut self, x: i32, y: i32, limit: i32) -> i32 {
         let (dx, dy) = (x - self.start.0, y - self.start.1);
-        self.delta = (dx, dy);
         self.moved |= dx.abs().max(dy.abs()) >= 10;
         if self.moved && dy.abs() > dx.abs() {
             (self.offset - dy).clamp(0, limit)
@@ -86,11 +82,8 @@ impl Drag {
         }
     }
     pub fn finish(&self) -> Gesture {
-        let (x, y) = self.delta;
         if !self.moved {
             Gesture::Tap
-        } else if x.abs() >= 44 && x.abs() > y.abs() {
-            Gesture::Swipe(x < 0)
         } else {
             Gesture::Cancel
         }

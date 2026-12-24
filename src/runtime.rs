@@ -252,10 +252,6 @@ pub fn run() -> Result<()> {
                             if t == Touch::Up {
                                 match drag.finish() {
                                     Gesture::Tap => action = a,
-                                    Gesture::Swipe(left) => {
-                                        nav.swipe(left);
-                                        dirty = true;
-                                    }
                                     Gesture::Cancel => (),
                                 }
                             }
@@ -277,7 +273,7 @@ pub fn run() -> Result<()> {
                 dirty = true;
             } else if held {
                 nav.go(Page::Home);
-                nav.go(Page::Settings);
+                nav.go(Page::Power);
                 dirty = true;
             } else {
                 action = Action::Sleep;

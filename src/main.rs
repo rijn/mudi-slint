@@ -71,6 +71,7 @@ fn preview(folder: &Path) -> Result<()> {
     fs::create_dir_all(folder)?;
     let mut nav = Nav::new();
     for (name, page) in demo::screens(&d) {
+        nav.go(screens::Page::Home);
         nav.go(page);
         nav.sms = name == "sms";
         layout(&mut nav, &d).paint(&display.ui, &nav, &d);
