@@ -14,9 +14,16 @@ A Rust and Slint touchscreen dashboard for the GL.iNet Mudi 7 (GL-E5800). The UI
 
 ## Navigation
 
-The home screen uses the original 28 px status bar, two 224 × 60 cards and 70 × 62 tiles. The first card follows the active internet route. The second shows today's traffic and current rates. The device count opens Network. The message count opens SMS. Settings and Power occupy their original positions.
+The [home screen](docs/screens/home.png) fits on one 240 × 320 display. The top card opens Network. The second card opens Traffic. All six tiles are visible without scrolling.
 
-**Scroll up on Home** for [the three extra tiles](docs/screens/shortcuts.png). They also appear at the end of Settings. A tap on the full 40 px header on a detail page returns to its parent. Vertical drags scroll lists. Horizontal drags cancel the tap. Short-press power to sleep or wake, then tap the clock screen. Hold and release the key to open the power menu while unlocked.
+| Left | Center | Right |
+| --- | --- | --- |
+| [Devices](docs/screens/devices.png) · connected count | [SMS](docs/screens/sms.png) · unread count | [Settings](docs/screens/settings.png) |
+| [Tailscale](docs/screens/tailscale.png) | [OpenClash](docs/screens/openclash.png) | [Calls](docs/screens/calls.png) |
+
+Tap the device count to open the device list directly. Tapping its header returns to Home. The same list remains available from Traffic. Tap the header of any detail page to return to its parent. Vertical drags scroll lists. Horizontal drags cancel the tap.
+
+**Settings → [Power](docs/screens/power.png)** opens the power menu. Reboot and power off each require confirmation. The physical power key still opens the menu on a long press while unlocked. Short-press to sleep or wake, then tap the clock screen.
 
 - **Network** shows the serving carrier, SIM, RSRP, SINR, bands, repeater, WAN, client count, battery when present, temperature, uptime and firmware. Tap Wi-Fi networks for the repeater list and password keyboard. Changes to the uplink or airplane mode require confirmation.
 - **Traffic** includes Live, 1 hour and 24 hours, mobile usage, cap and billing date, devices and detail charts, services, hosts, connections, protocols and DNS. Live data starts at launch. Hourly and daily graphs use completed minute buckets. The SIM counter is measured from the first observation, so the first day is partial. Up to 40 daily SIM totals are checkpointed hourly in `/etc/mudi-slint-daily.json`. Cap, billing and language preferences use `/etc/mudi-slint.json`.
@@ -42,14 +49,14 @@ rustup target add aarch64-unknown-linux-musl
 (cd dist && shasum -a 256 -c *.sha256)
 ```
 
-The output is `dist/mudi-slint_0.2.1-1_aarch64_cortex-a53.ipk` and a checksum. The files are local build products. The package contains the ARM64 executable, a procd service, a watchdog, the screen selector and the third-party notices. Router fonts are loaded in place from `/etc/gl_screen/language/ttf`.
+The output is `dist/mudi-slint_0.2.2-1_aarch64_cortex-a53.ipk` and a checksum. The files are local build products. The package contains the ARM64 executable, a procd service, a watchdog, the screen selector and the third-party notices. Router fonts are loaded in place from `/etc/gl_screen/language/ttf`.
 
 ## Install and switch
 
 Tested on GL-E5800 firmware 4.10.4. Check the target first. Copy the IPK to the router's `/tmp` folder using your existing trusted SSH connection. Run these commands as root **on the router**.
 
 ```sh
-opkg install /tmp/mudi-slint_0.2.1-1_aarch64_cortex-a53.ipk
+opkg install /tmp/mudi-slint_0.2.2-1_aarch64_cortex-a53.ipk
 mudi-slint --check
 ```
 

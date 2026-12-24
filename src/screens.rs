@@ -703,44 +703,35 @@ fn home(l: &mut Layout, d: &Data, nav: &Nav) {
         VIOLET,
         Go(Monitor),
     );
-    // Keep every stock tile in its original position. The extra row begins
-    // immediately below the initial viewport and scrolls with the home list.
     let unread = if d.phone.unread > 0 {
         format!("{} new", d.phone.unread)
     } else {
         "—".into()
     };
-    for (index, (name, value, icon, page)) in [
-        ("Devices", d.clients.to_string(), Glyph::Devices, Sim),
-        ("SMS", unread, Glyph::Messages, Sms),
-        ("Settings", String::new(), Glyph::Settings, Settings),
-        ("Power", String::new(), Glyph::Power, Power),
-        ("Tailscale", String::new(), Glyph::Tailscale, Tail),
-        ("OpenClash", String::new(), Glyph::Clash, Clash),
-        ("Calls", String::new(), Glyph::Call, Phone),
-    ]
-    .into_iter()
-    .enumerate()
-    {
-        let (column, dy) = if index < 4 {
-            (index % 3, index / 3 * 68)
-        } else {
-            (index - 4, 158)
-        };
+    let tiles = [
+        (Devices, Glyph::Devices, d.clients.to_string()),
+        (Sms, Glyph::Messages, unread),
+        (Settings, Glyph::Settings, String::new()),
+        (Tail, Glyph::Tailscale, String::new()),
+        (Clash, Glyph::Clash, String::new()),
+        (Phone, Glyph::Call, String::new()),
+    ];
+    for (index, (page, symbol, value)) in tiles.into_iter().enumerate() {
         l.put(
             Tile {
-                px: 8 + column as i32 * 77,
+                px: 8 + (index % 3) as i32 * 77,
                 wide: 70,
-                py: dy as i32,
                 value: value.into(),
-                symbol: icon,
+                symbol,
                 tint: color(MUTED),
-                ..tile(Kind::Tile, name, 62)
+                ..tile(Kind::Tile, page.title(), 62)
             },
             Go(page),
         );
+        if index % 3 == 2 {
+            l.y += 68;
+        }
     }
-    l.y += 230;
 }
 fn network(l: &mut Layout, d: &Data) {
     let c = &d.cell;
@@ -1531,6 +1522,7 @@ pub fn layout(nav: &mut Nav, d: &Data) -> Layout {
             }
         }
         Settings => {
+            l.option(Power.title(), "", "", Some(Glyph::Power), Go(Power));
             l.section("Language");
             l.radio(
                 "As in web UI",
@@ -1553,9 +1545,6 @@ pub fn layout(nav: &mut Nav, d: &Data) -> Layout {
             l.info("Mudi Slint", env!("CARGO_PKG_VERSION"));
             l.info("Apps", "4");
             l.note("Traffic, Tailscale, OpenClash, Calls");
-            for p in [Tail, Clash, Phone] {
-                l.link(p.title(), "", Go(p.clone()));
-            }
         }
         Sms => inbox(&mut l, d),
         Message(msg) => {

@@ -76,11 +76,12 @@ fn preview(folder: &Path) -> Result<()> {
     fs::create_dir_all(folder)?;
     let mut nav = Nav::new();
     for (name, page) in demo::screens(&d) {
-        nav.go(if name == "notification" {
-            screens::Page::Lock
-        } else {
-            screens::Page::Home
-        });
+        nav.go(screens::Page::Home);
+        match page {
+            screens::Page::Notification => nav.go(screens::Page::Lock),
+            screens::Page::Power => nav.go(screens::Page::Settings),
+            _ => (),
+        }
         nav.go(page);
         demo::prepare(&mut nav, name);
         layout(&mut nav, &d).paint(&display.ui, &nav, &d);

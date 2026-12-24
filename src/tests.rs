@@ -3,7 +3,7 @@ use serde_json::json;
 use std::time::{Duration, Instant};
 
 #[test]
-fn stock_home_geometry_and_extensions() {
+fn home_fits_two_cards_and_six_tiles_without_scrolling() {
     let mut n = Nav::new();
     let d = demo::data();
     let l = layout(&mut n, &d);
@@ -18,6 +18,8 @@ fn stock_home_geometry_and_extensions() {
         (85, 162, 70, 62),
         (162, 162, 70, 62),
         (8, 230, 70, 62),
+        (85, 230, 70, 62),
+        (162, 230, 70, 62),
     ]
     .into_iter()
     .enumerate()
@@ -28,14 +30,77 @@ fn stock_home_geometry_and_extensions() {
     assert_eq!(l.tiles[2].value.as_str(), "3");
     assert_eq!(l.tiles[3].value.as_str(), "3 new");
     assert_eq!(l.hit(&n, 6, 12).1, Action::None);
-    n.offset = l.limit;
-    for (i, page) in [Page::Tail, Page::Clash, Page::Phone]
-        .into_iter()
-        .enumerate()
-    {
-        assert_eq!(l.hit(&n, 43 + i as i32 * 77, 280).1, Action::Go(page));
+    assert_eq!(l.limit, 0);
+    assert_eq!(l.tiles.len(), 8);
+    assert_eq!(l.hit(&n, 120, 60).1, Action::Go(Page::Sim));
+    assert_eq!(l.hit(&n, 120, 126).1, Action::Go(Page::Monitor));
+    for (x, y, page) in [
+        (43, 193, Page::Devices),
+        (120, 193, Page::Sms),
+        (197, 193, Page::Settings),
+        (43, 261, Page::Tail),
+        (120, 261, Page::Clash),
+        (197, 261, Page::Phone),
+    ] {
+        let action = l.hit(&n, x, y).1;
+        assert_eq!(action, Action::Go(page.clone()));
+        assert!(n.handle(action).is_none());
+        assert_eq!(n.page, page);
+        let detail = layout(&mut n, &d);
+        n.handle(detail.hit(&n, 20, 18).1);
+        assert_eq!(n.page, Page::Home);
+        assert_eq!(n.offset, 0);
     }
 }
+
+#[test]
+fn devices_returns_to_the_screen_that_opened_it() {
+    let mut n = Nav::new();
+    let d = demo::data();
+    n.go(Page::Monitor);
+    let traffic = layout(&mut n, &d);
+    let device_link = traffic
+        .actions
+        .iter()
+        .position(|a| *a == Action::Go(Page::Devices))
+        .unwrap();
+    n.offset = (traffic.tiles[device_link].py - 60).clamp(0, traffic.limit);
+    let y = traffic.header + traffic.tiles[device_link].py - n.offset + 10;
+    let offset = n.offset;
+    n.handle(traffic.hit(&n, 80, y).1);
+    assert_eq!(n.page, Page::Devices);
+    n.handle(Action::Back);
+    assert_eq!((n.page, n.offset), (Page::Monitor, offset));
+}
+
+#[test]
+fn settings_power_opens_the_menu_and_preserves_confirmation() {
+    let d = demo::data();
+    for lang in [1, 2] {
+        let mut n = Nav::new();
+        n.lang = lang;
+        n.go(Page::Settings);
+        let settings = layout(&mut n, &d);
+        for p in [Page::Tail, Page::Clash, Page::Phone] {
+            assert!(!settings.actions.contains(&Action::Go(p)));
+        }
+        let action = settings.hit(&n, 110, 60).1;
+        assert_eq!(action, Action::Go(Page::Power));
+        assert!(n.handle(action).is_none());
+        let power = layout(&mut n, &d);
+        for (y, change) in [(124, Change::PowerOff), (172, Change::Reboot)] {
+            let choice = power.hit(&n, 120, y).1;
+            assert_eq!(choice, Action::Ask(change.clone()));
+            assert!(n.handle(choice).is_none());
+            assert_eq!(n.page, Page::Confirm(change));
+            n.handle(Action::Back);
+            assert_eq!(n.page, Page::Power);
+        }
+        n.handle(power.hit(&n, 120, 220).1);
+        assert_eq!(n.page, Page::Settings);
+    }
+}
+
 #[test]
 fn all_screens_have_non_overlapping_hit_regions() {
     let d = demo::data();
