@@ -22,7 +22,7 @@ Tap the **top card on Home** to open **Network**. Follow the green line from the
 
 - **Uplinks** appear on the left. The moving dot marks an active link and moves at a fixed speed. Tap [WAN](docs/screens/wired.png), **Wi-Fi** or **Cellular** to inspect that connection.
 - **Priority** and **Current** open the read-only Multi-WAN list. The map keeps the full priority order. In the example, USB is third in the list but has no node on the map, so Cellular is numbered 4. An active USB link appears in **Current**.
-- **Mudi 7** opens router details, including battery, temperature, uptime, firmware and shortcuts to Devices and Settings.
+- Tap the **Mudi 7** icon in the center, its square button or the label underneath to open router details. This page shows battery status, temperature, uptime, firmware and shortcuts to Devices and Settings.
 - **Tailscale** and **OpenClash** on the right show service status. Tap either to open its page. The branches do not show which traffic passes through each service.
 
 The map follows the Mudi Panel layout and reads GL Multi-WAN and port status locally. It works even when the web panel is unavailable. Scroll below the map for carrier, signal strength, bands and other network details.
@@ -160,10 +160,10 @@ Use Rust 1.89 or later, Cargo, rustup and Python 3 on the build host. The build 
 ```sh
 rustup target add aarch64-unknown-linux-musl
 ./scripts/build.sh
-(cd dist && shasum -a 256 -c mudi-slint_0.2.12-3_aarch64_cortex-a53.ipk.sha256)
+(cd dist && shasum -a 256 -c mudi-slint_0.2.13-1_aarch64_cortex-a53.ipk.sha256)
 ```
 
-The output is `dist/mudi-slint_0.2.12-3_aarch64_cortex-a53.ipk` and a checksum. The package contains the ARM64 executable, display and button services, a watchdog and the screen selector. It installs the project license and notices under `/usr/share/mudi-slint/`. It loads fonts from `/etc/gl_screen/language/ttf` on the router.
+The output is `dist/mudi-slint_0.2.13-1_aarch64_cortex-a53.ipk` and a checksum. The package contains the ARM64 executable, display and button services, a watchdog and the screen selector. It installs the project license and notices under `/usr/share/mudi-slint/`. It loads fonts from `/etc/gl_screen/language/ttf` on the router.
 
 **Build privacy.** The build script remaps local source and Cargo paths. Packaging stops if it detects a known host path in the executable, service files or package metadata. Earlier IPKs in `dist/` are left untouched and may contain local paths.
 
@@ -172,7 +172,7 @@ The output is `dist/mudi-slint_0.2.12-3_aarch64_cortex-a53.ipk` and a checksum. 
 Tested on GL-E5800 firmware 4.10.4. Check the target first. Copy the IPK to the router's `/tmp` folder using your existing trusted SSH connection. Run these commands as root **on the router**.
 
 ```sh
-opkg install /tmp/mudi-slint_0.2.12-3_aarch64_cortex-a53.ipk
+opkg install /tmp/mudi-slint_0.2.13-1_aarch64_cortex-a53.ipk
 mudi-slint --check
 ```
 

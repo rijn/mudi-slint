@@ -61,7 +61,7 @@ component Card inherits Rectangle {
                 (root.item.active ? @image-url("topology/down-on.svg") : @image-url("topology/down-off.svg"));
         }
         if root.item.active : Rectangle {
-            x: (root.item.wire-dy == 0 ? 20 * parent.t : parent.t * (48 + parent.t * (56 * parent.t - 84))) * 1px - 2px;
+            x: parent.width * (root.item.wire-dy == 0 ? parent.t : parent.t * (2.4 + parent.t * (2.8 * parent.t - 4.2))) - 2px;
             y: (root.item.wire-dy < 0 ? 1 - parent.curve : parent.curve) * (parent.height - 4px);
             width: 4px; height: 4px; border-radius: 2px; background: #e5fff6;
         }
@@ -83,9 +83,9 @@ component Card inherits Rectangle {
         }
     }
     if k == Kind.hub : Rectangle {
-        Image { x: 0; y: 27px; width: 44px; height: 26px; source: @image-url("topology/mudi.svg"); }
-        Image { x: 44px; y: 0; width: 14px; height: 80px; source: @image-url("topology/branch.svg"); }
-        Label { x: -3px; y: 54px; width: 50px; height: 17px; horizontal-alignment: center;
+        Image { x: 6px; y: 12px; width: 32px; height: 56px; source: @image-url("topology/mudi.svg"); }
+        Image { x: 38px; y: 0; width: 20px; height: 80px; source: @image-url("topology/branch.svg"); }
+        Label { x: -3px; y: 70px; width: 50px; height: 17px; horizontal-alignment: center;
             text: root.item.title; font-size: 11px; font-weight: 600; }
     }
     if k == Kind.service : Rectangle {
@@ -372,7 +372,7 @@ export component Panel inherits Window {
     }
     if root.switching != "" : Rectangle {
         background: #0b1220;
-        Image { y: 79px; width: 82px; height: 46px; source: @image-url("topology/mudi.svg"); }
+        Image { y: 51px; width: 48px; height: 84px; source: @image-url("topology/mudi.svg"); }
         Label {
             y: 145px; width: 220px; height: 22px;
             text: "Switching to"; color: #a6b5ca; font-size: 15px;

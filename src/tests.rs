@@ -493,6 +493,8 @@ fn network_map_opens_details_and_returns_without_changing_any_links() {
         (36, 153, Page::Line(Uplink::Wifi)),
         (36, 205, Page::Line(Uplink::Mobile)),
         (119, 153, Page::Router),
+        (120, 169, Page::Router), // Square button
+        (120, 190, Page::Router), // Device label
         (186, 117, Page::Tail),
         (186, 189, Page::Clash),
         (56, 252, Page::Priority),

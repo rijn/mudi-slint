@@ -768,7 +768,7 @@ fn topology(l: &mut Layout, d: &Data) {
                 Tile {
                     px: 78,
                     py: mid.min(74) - 2,
-                    wide: 20,
+                    wide: 26,
                     active: link.active,
                     wire_dy: 74 - mid,
                     ..tile(Kind::Wire, "", (74i32 - mid).abs() + 4)
@@ -804,7 +804,7 @@ fn topology(l: &mut Layout, d: &Data) {
             px: 98,
             py: 34,
             wide: 58,
-            ..tile(Kind::Hub, "Mudi 7", 80)
+            ..tile(Kind::Hub, "Mudi 7", 88)
         },
         Action::Go(Page::Router),
     );

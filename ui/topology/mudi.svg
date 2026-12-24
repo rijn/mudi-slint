@@ -1,15 +1,26 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 92 52" width="92" height="52">
- <defs>
-  <linearGradient id="body" x2=".35" y2="1">
-   <stop stop-color="#657684"/><stop offset="1" stop-color="#233348"/>
-  </linearGradient>
-  <pattern id="holes" width="6" height="6" patternUnits="userSpaceOnUse">
-   <circle cx="3" cy="3" r="1.7" fill="#0a1422"/>
-  </pattern>
- </defs>
- <rect x="1" y="6" width="90" height="45" rx="10" fill="#0e1520" stroke="#566a81" stroke-width="1.5"/>
- <rect x="1" y="1" width="90" height="45" rx="10" fill="url(#body)" stroke="#9cabbc" stroke-width="1.8"/>
- <rect x="6" y="5" width="31" height="36" rx="5" fill="url(#holes)"/>
- <rect x="39" y="5" width="47" height="37" rx="6" fill="#071722" stroke="#73889a"/>
- <path d="M46 19v-3m5 3v-5m5 5v-8m5 8V9m13 4h6M46 34l6-4 5 1 6-7 6 8 7-5 5 2" fill="none" stroke="#65f3c9" stroke-width="2.9" stroke-linejoin="round" stroke-linecap="round"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="112" viewBox="0 0 64 112">
+  <defs>
+    <linearGradient id="rim" x1="0" y1="0" x2=".65" y2="1">
+      <stop stop-color="#e2e8ee"/><stop offset=".33" stop-color="#95a2b2"/>
+      <stop offset=".72" stop-color="#596472"/><stop offset="1" stop-color="#a4afbc"/>
+    </linearGradient>
+    <linearGradient id="case" x1="0" y1="0" x2=".78" y2="1">
+      <stop stop-color="#505861"/><stop offset=".2" stop-color="#363b44"/>
+      <stop offset=".72" stop-color="#242830"/><stop offset="1" stop-color="#424852"/>
+    </linearGradient>
+    <linearGradient id="glass" x2=".3" y2="1">
+      <stop stop-color="#101b28"/><stop offset=".6" stop-color="#060b12"/><stop offset="1" stop-color="#0f232b"/>
+    </linearGradient>
+    <linearGradient id="trace" x2="0" y2="1">
+      <stop stop-color="#4dedd0" stop-opacity=".45"/><stop offset="1" stop-color="#319ea3" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+  <rect x="1.4" y="1.4" width="61.2" height="109.2" rx="11" fill="url(#case)" stroke="url(#rim)" stroke-width="2.4"/>
+  <rect x="7" y="8" width="50" height="70" rx="7.5" fill="url(#glass)" stroke="#11161e" stroke-width="2"/>
+  <path d="M14 27v-2m5 2v-5m5 5v-8m5 8V16" fill="none" stroke="#73f3d6" stroke-width="3.2" stroke-linecap="round"/>
+  <rect x="40" y="17" width="10" height="5.5" rx="1.6" fill="#73f3d6"/>
+  <path d="M13 59l8-8 7 4 10-14 6 7 7-5v27H13z" fill="url(#trace)"/>
+  <path d="M13 59l8-8 7 4 10-14 6 7 7-5" fill="none" stroke="#6ef5d1" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="23" y="85" width="18" height="18" rx="5" fill="#131820" stroke="#596270" stroke-width="1.5"/>
+  <rect x="25.2" y="87.2" width="13.6" height="13.6" rx="3.3" fill="#3c424b" stroke="#919ca8" stroke-width="1.6"/>
 </svg>
