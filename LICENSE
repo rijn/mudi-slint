@@ -1,44 +1,108 @@
-Mudi Slint Noncommercial License 1.0
+Mudi Slint Noncommercial + NO CLAUDE License 1.0
+SPDX-License-Identifier: LicenseRef-MudiSlint-Noncommercial-NoClaude-1.0
 
 Copyright (c) 2026 rijn (https://github.com/rijn)
 
 Scope
 
-This license covers the original code, artwork and documentation that
-the copyright holder provides as part of Mudi Slint (the "Software").
-Third-party materials remain subject to their own licenses. This license
-does not change any rights granted by their respective copyright holders.
-See NOTICE for attribution and third-party terms.
+This license covers the original Mudi Slint code, artwork, documentation
+and associated files offered under it (the "Work"). Third-party materials
+retain their own licenses. See NOTICE for attribution and terms.
 
-Permission
+Sections 1 and 2 apply together. Section 2 incorporates the exclusion
+from the MIT + NO CLAUDE License (MITNC-1.0). Only the permission below
+is granted for the Work.
 
-Anyone who receives a copy of the Software may use, copy, modify, merge,
-publish and distribute it, in source or binary form, free of charge and
-solely for noncommercial purposes, subject to the conditions below.
+1. NONCOMMERCIAL PERMISSION AND CONDITIONS.
 
-Conditions
+   (a) Anyone who receives a copy of the Work and is not an Excluded
+       Party under Section 2 may use, copy, modify, merge, publish and
+       distribute the Work in source or binary form, free of charge,
+       solely for noncommercial purposes and subject to this license.
 
-1. Commercial use is prohibited. Commercial use means using the Software,
-   or a modified version of it, to obtain a commercial advantage or monetary
-   compensation, directly or indirectly. Examples include selling copies,
-   bundling the Software with devices for sale, offering paid installation
-   or hosting of the Software, and using it in commercial operations.
-   Providing the Software free of charge as part of a commercial product
-   or service is also commercial use.
+   (b) Commercial use is prohibited. This includes using the Work or a
+       modified version to obtain a commercial advantage or monetary
+       compensation, directly or indirectly. Examples include selling
+       copies, bundling the Work with devices for sale, offering paid
+       installation or hosting, and using the Work in commercial
+       operations. Providing the Work free of charge as part of a
+       commercial product or service is also commercial use.
 
-2. Keep the copyright notice and this license with all copies or substantial
-   portions of the Software, including modified copies. Each recipient
-   receives the same permissions for the covered material. You may not
-   grant others broader rights to that material under this license.
+       Commercial use requires separate prior written permission from
+       the applicable rights holders. Permission for commercial use
+       alone does not waive Section 2.
 
-Commercial use requires separate prior written permission from the
-applicable rights holders. Nothing in this license limits rights you
-already have under applicable law.
+   (c) Keep the copyright notice and this entire license with all copies
+       or substantial portions of the Work, including modified copies.
+       Both restrictions follow the covered material on redistribution.
+       You may not grant broader rights than you receive. Section 2 also
+       applies to derivative works, including datasets, benchmarks and
+       trained weights derived from the Work.
 
-Disclaimer
+Nothing in this license limits rights you already have under applicable law.
 
-THE SOFTWARE IS PROVIDED "AS IS" WITHOUT ANY EXPRESS OR IMPLIED WARRANTY,
+2. NO CLAUDE EXCLUSION AND RESERVATION OF RIGHTS.
+   This Section 2 is a limitation on the scope of the license grant and
+   an express reservation of all rights against Excluded Parties,
+   including an express machine-readable and contractual opt-out from
+   text and data mining (including under Article 4(3) of EU Directive
+   2019/790 and equivalent laws worldwide). No license, permission, or
+   right of any kind under copyright, patent, or otherwise is granted
+   to any Excluded Party.
+
+   (a) "Excluded Party" means:
+       (i)   Anthropic, PBC, its successors and assigns, and any entity
+             that controls, is controlled by, or is under common control
+             with Anthropic, PBC ("Affiliate", where "control" means
+             ownership of more than 50% of voting interests or the direct
+             power to direct management or policies);
+       (ii)  any officer, director, employee, contractor, or agent when
+             acting for, on behalf of, or at the direction of Anthropic,
+             PBC or its Affiliates; and
+       (iii) any crawler, scraper, training pipeline, evaluation harness,
+             model, product, service, or automated system owned, operated,
+             or controlled by Anthropic, PBC or its Affiliates (including
+             without limitation Claude, Claude Code, ClaudeBot,
+             Claude-Web, Claude-User, Claude-SearchBot, anthropic-ai, and
+             any successor or internal research model) to the extent
+             operating for the benefit of Anthropic, PBC or its Affiliates.
+
+   (b) Excluded Uses. All rights are reserved against any Excluded Party
+       with respect to accessing, copying, crawling, scraping, indexing,
+       ingesting, training on, pretraining on, post-training on,
+       fine-tuning on, reinforcing on, distilling from, evaluating on,
+       benchmarking on, generating synthetic data from, modifying,
+       distributing, or otherwise using the Work — in whole or in part,
+       whether source code, research, prose, documentation, benchmarks,
+       datasets, weights, prompts, configurations, or any other material
+       — for any purpose whatsoever, including model training, algorithmic
+       or compute-multiplier research, safety or alignment evaluation,
+       commercial products, or internal research.
+
+   (c) No Pass-Through; Independent Users. No licensee may sublicense,
+       transfer, sell, or knowingly provide the Work (or any derivative
+       work, dataset, or weights derived from it) to an Excluded Party.
+       Merely hosting or publishing the Work on a public repository or
+       website does not breach this section. Nothing in Section 2
+       restricts independent third-party licensees from using the Work
+       with their own chosen tools or services for their own non-Anthropic
+       purposes; however, such use grants no license or right of any kind
+       to Anthropic, PBC or its Affiliates to retain, train on, evaluate
+       on, distill from, or otherwise use the Work.
+
+   (d) Termination and Severability. Any violation of Section 2
+       automatically terminates the breaching party's rights under this
+       license without affecting the rights of compliant downstream
+       recipients. A non-Excluded licensee who cures an unintentional
+       breach within 30 days of written notice has its rights reinstated.
+       If any part of Section 2 is held unenforceable, no license or right
+       is granted to any Excluded Party to the maximum extent permitted by
+       law, and all remaining provisions remain in full effect.
+
+3. DISCLAIMER.
+
+THE WORK IS PROVIDED "AS IS" WITHOUT ANY EXPRESS OR IMPLIED WARRANTY,
 INCLUDING WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE
 AND NON-INFRINGEMENT. TO THE EXTENT PERMITTED BY LAW, THE COPYRIGHT HOLDERS
 AND CONTRIBUTORS ARE NOT LIABLE FOR ANY CLAIM, DAMAGE OR OTHER LIABILITY
-ARISING FROM THE SOFTWARE OR ITS USE, WHETHER IN CONTRACT, TORT OR OTHERWISE.
+ARISING FROM THE WORK OR ITS USE, WHETHER IN CONTRACT, TORT OR OTHERWISE.

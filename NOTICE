@@ -1,10 +1,17 @@
 Mudi Slint
 Copyright (c) 2026 rijn (https://github.com/rijn)
 
-The Mudi Slint Noncommercial License 1.0 in LICENSE applies to the
-original Mudi Slint materials. Third-party materials retain their own
+The Mudi Slint Noncommercial + NO CLAUDE License 1.0 in LICENSE applies
+to original Mudi Slint materials. Third-party materials retain their own
 licenses. The paths below refer to the source repository. In the IPK,
 the corresponding notice files are under /usr/share/mudi-slint/.
+
+License text
+
+Section 2 of LICENSE is reproduced from the MIT + NO CLAUDE License
+(MITNC-1.0), Copyright (c) 2026 The Shop. The project uses its own
+noncommercial grant in Section 1.
+https://github.com/the-shop/mitnc/blob/5230ebdd3ca877695d18482a0c079fd1074df595/LICENSE
 
 MudiScreen
 https://github.com/xarvel/MudiScreen

@@ -35,7 +35,7 @@ binary = Path(sys.argv[1]).read_bytes()
 if binary[:6] != b"\x7fELF\x02\x01" or binary[18:20] != b"\xb7\x00":
     raise SystemExit("Expected a little-endian ARM64 ELF")
 version = re.search(r'^version = "([^"]+)"', Path("Cargo.toml").read_text(), re.M)[1]
-version += "-1"
+version += "-2"
 arch = "aarch64_cortex-a53"
 files = {
     "usr/bin/mudi-slint": (binary, 0o755),

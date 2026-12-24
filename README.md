@@ -145,13 +145,16 @@ See [the firmware adapters](src/router.rs) and [traffic collector](src/traffic.r
 
 ## License
 
-**Noncommercial use only.** The [Mudi Slint Noncommercial License 1.0](LICENSE) covers the original code, artwork and documentation. You can use, modify and share these materials for noncommercial purposes, including personal projects. Keep the copyright notice and license with copies and substantial portions.
+The [Mudi Slint Noncommercial + NO CLAUDE License 1.0](LICENSE) covers the original code, artwork and documentation. Both conditions apply together.
 
-Commercial use requires separate written permission. This includes selling preloaded routers, offering paid installation and using the dashboard in commercial operations. This is a custom source-available license. The standard MIT license would allow commercial use.
+- **Noncommercial use only.** You may use, modify and share the work for free. Keep the copyright notice and full license with copies and substantial portions. Commercial use, including selling preloaded routers or providing paid installation, requires separate prior written permission.
+- **NO CLAUDE.** Section 2 excludes Anthropic, its affiliates and those acting on their behalf. It reserves rights against their use of the work for crawling, training, evaluation and other purposes. Independent users may choose their tools for their own noncommercial purposes under Section 2(c). This gives Anthropic no right to retain or reuse the work.
+
+This custom license incorporates Section 2 of [MIT + NO CLAUDE (MITNC-1.0)](https://github.com/the-shop/mitnc/blob/5230ebdd3ca877695d18482a0c079fd1074df595/LICENSE). The permission to use Mudi Slint comes from Section 1 of the [project license](LICENSE).
 
 [Third-party notices](NOTICE) apply separately. MudiScreen material retains its [PolyForm Noncommercial terms](docs/upstream/LICENSE). The upstream portions of the Lua adapter retain their [MIT license](docs/dashboard-LICENSE).
 
-**Before distributing an IPK**, check the licenses of the linked components. [Slint 1.16.1](https://github.com/slint-ui/slint/blob/v1.16.1/LICENSE.md) excludes embedded systems from its royalty-free desktop, mobile and web license. The [GPLv3 option](https://spdx.org/licenses/GPL-3.0-only.html) does not allow adding a noncommercial restriction to a GPL-covered combined work. Distribution of this noncommercial build for the Mudi 7 requires compatible rights for embedded use and redistribution.
+**Before distributing an IPK**, check the licenses of the linked components. [Slint 1.16.1](https://github.com/slint-ui/slint/blob/v1.16.1/LICENSE.md) excludes embedded systems from its royalty-free desktop, mobile and web license. The [GPLv3 option](https://spdx.org/licenses/GPL-3.0-only.html) prohibits imposing additional restrictions on the rights it grants. To distribute a combined Mudi 7 build under these project terms, obtain compatible rights for embedded use and redistribution.
 
 ## Build
 
@@ -160,10 +163,10 @@ Use Rust 1.89 or later, Cargo, rustup and Python 3 on the build host. The build 
 ```sh
 rustup target add aarch64-unknown-linux-musl
 ./scripts/build.sh
-(cd dist && shasum -a 256 -c mudi-slint_0.2.13-1_aarch64_cortex-a53.ipk.sha256)
+(cd dist && shasum -a 256 -c mudi-slint_0.2.13-2_aarch64_cortex-a53.ipk.sha256)
 ```
 
-The output is `dist/mudi-slint_0.2.13-1_aarch64_cortex-a53.ipk` and a checksum. The package contains the ARM64 executable, display and button services, a watchdog and the screen selector. It installs the project license and notices under `/usr/share/mudi-slint/`. It loads fonts from `/etc/gl_screen/language/ttf` on the router.
+The output is `dist/mudi-slint_0.2.13-2_aarch64_cortex-a53.ipk` and a checksum. The package contains the ARM64 executable, display and button services, a watchdog and the screen selector. It installs the project license and notices under `/usr/share/mudi-slint/`. It loads fonts from `/etc/gl_screen/language/ttf` on the router.
 
 **Build privacy.** The build script remaps local source and Cargo paths. Packaging stops if it detects a known host path in the executable, service files or package metadata. Earlier IPKs in `dist/` are left untouched and may contain local paths.
 
@@ -172,7 +175,7 @@ The output is `dist/mudi-slint_0.2.13-1_aarch64_cortex-a53.ipk` and a checksum. 
 Tested on GL-E5800 firmware 4.10.4. Check the target first. Copy the IPK to the router's `/tmp` folder using your existing trusted SSH connection. Run these commands as root **on the router**.
 
 ```sh
-opkg install /tmp/mudi-slint_0.2.13-1_aarch64_cortex-a53.ipk
+opkg install /tmp/mudi-slint_0.2.13-2_aarch64_cortex-a53.ipk
 mudi-slint --check
 ```
 
