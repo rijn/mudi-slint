@@ -7,7 +7,7 @@ export struct Tile {
     kind: Kind, px: int, py: int, wide: int, tall: int,
     title: string, sub: string, value: string,
     symbol: Glyph, has-icon: bool, tint: color, chinese: bool,
-    active: bool, arrow: bool, fraction: int, second: int, plot: image,
+    active: bool, badge: int, arrow: bool, fraction: int, second: int, plot: image,
 }
 
 component Label inherits Text {
@@ -38,6 +38,7 @@ component Card inherits Rectangle {
         k == Kind.section || k == Kind.note || k == Kind.stat || k == Kind.center ? transparent :
         (k == Kind.key || k == Kind.dial || k == Kind.button) && item.active ? item.tint :
         (k == Kind.segment || k == Kind.radio) && item.active ? #222e46 :
+        k == Kind.tile && item.active ? item.tint.with-alpha(0.17) :
         k == Kind.segment ? transparent : #182134;
     if k == Kind.pin-dot : Rectangle {
         width: 12px; height: 12px; background: root.item.active ? #ecf0f6 : #0b1220;
@@ -70,12 +71,26 @@ component Card inherits Rectangle {
         font-family: root.face; text: root.item.sub;
     }
     if k == Kind.tile : Rectangle {
-        Icon { y: 10px; symbol: root.item.symbol; colorize: root.item.tint; width: 20px; height: 20px; }
+        Icon {
+            width: root.item.active ? 22px : 20px; height: self.width;
+            y: 20px - self.height / 2;
+            symbol: root.item.symbol; colorize: root.item.tint;
+        }
+        if root.item.badge > 0 : Rectangle {
+            width: root.item.badge > 99 ? 25px : root.item.badge > 9 ? 20px : 17px;
+            height: 17px; x: parent.width - self.width - 4px; y: 4px;
+            border-radius: 8.5px; background: #ee3545;
+            Label {
+                width: parent.width; height: parent.height; horizontal-alignment: center;
+                text: root.item.badge > 99 ? "99+" : "\{root.item.badge}";
+                color: #ffffff; font-size: 11px; font-weight: 700;
+            }
+        }
         Label {
             x: 1px; width: parent.width - 2px; y: 34px; height: 21px;
             text: root.item.value == "" ? root.item.title : root.item.value; horizontal-alignment: center;
             font-size: root.item.value == "" ? 12px : 15px; font-weight: root.item.value == "" ? 500 : 600;
-            color: root.item.value == "" ? #8c98ad : #ecf0f6;
+            color: root.item.active ? root.item.tint : root.item.value == "" ? #8c98ad : #ecf0f6;
         }
     }
     if k == Kind.section : Label {

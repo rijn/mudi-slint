@@ -1,4 +1,4 @@
-use crate::{demo, input::*, model::*, screens::*, Kind};
+use crate::{demo, input::*, model::*, screens::*, Glyph, Kind};
 use serde_json::json;
 use std::time::{Duration, Instant};
 
@@ -28,7 +28,9 @@ fn home_fits_two_cards_and_six_tiles_without_scrolling() {
         assert_eq!((t.px, t.py + l.header, t.wide, t.tall), (x, y, w, h));
     }
     assert_eq!(l.tiles[2].value.as_str(), "3");
-    assert_eq!(l.tiles[3].value.as_str(), "3 new");
+    assert_eq!(l.tiles[3].title.as_str(), "SMS");
+    assert!(l.tiles[3].value.is_empty());
+    assert_eq!(l.tiles[3].badge, 3);
     assert_eq!(l.hit(&n, 6, 12).1, Action::None);
     assert_eq!(l.limit, 0);
     assert_eq!(l.tiles.len(), 8);
@@ -37,10 +39,10 @@ fn home_fits_two_cards_and_six_tiles_without_scrolling() {
     for (x, y, page) in [
         (43, 193, Page::Devices),
         (120, 193, Page::Sms),
-        (197, 193, Page::Settings),
+        (197, 193, Page::Phone),
         (43, 261, Page::Tail),
         (120, 261, Page::Clash),
-        (197, 261, Page::Phone),
+        (197, 261, Page::Settings),
     ] {
         let action = l.hit(&n, x, y).1;
         assert_eq!(action, Action::Go(page.clone()));
@@ -51,6 +53,75 @@ fn home_fits_two_cards_and_six_tiles_without_scrolling() {
         assert_eq!(n.page, Page::Home);
         assert_eq!(n.offset, 0);
     }
+}
+
+#[test]
+fn sms_badge_tracks_unread_counts_and_taps_open_the_inbox() {
+    let mut n = Nav::new();
+    let mut d = demo::data();
+    for (unread, expected) in [
+        (0, 0),
+        (1, 1),
+        (9, 9),
+        (12, 12),
+        (99, 99),
+        (100, 100),
+        (usize::MAX, 100),
+        (0, 0),
+    ] {
+        d.phone.unread = unread;
+        let l = layout(&mut n, &d);
+        let sms = &l.tiles[3];
+        assert_eq!(sms.title.as_str(), "SMS");
+        assert!(sms.value.is_empty());
+        assert_eq!(sms.badge, expected);
+        assert!(l
+            .tiles
+            .iter()
+            .enumerate()
+            .all(|(i, t)| i == 3 || t.badge == 0));
+        assert_eq!(l.hit(&n, 145, 173).1, Action::Go(Page::Sms));
+    }
+}
+
+#[test]
+fn home_service_icons_track_live_connections_independently() {
+    let mut n = Nav::new();
+    let mut d = demo::data();
+    let initially_active = layout(&mut n, &d);
+    let ts_tint = initially_active.tiles[5].tint;
+    let oc_tint = initially_active.tiles[6].tint;
+    assert_ne!(ts_tint, oc_tint);
+    for (online, running) in [(false, false), (true, false), (false, true), (true, true)] {
+        d.ts = Tail::parse(&json!({"BackendState":"Running","Self":{"Online":online}}));
+        d.oc.running = running;
+        let l = layout(&mut n, &d);
+        let (ts, oc) = (&l.tiles[5], &l.tiles[6]);
+        assert_eq!(ts.active, online);
+        assert_eq!(oc.active, running);
+        assert_eq!(
+            ts.symbol,
+            if online {
+                Glyph::TailscaleActive
+            } else {
+                Glyph::Tailscale
+            }
+        );
+        assert_eq!(
+            oc.symbol,
+            if running {
+                Glyph::ClashActive
+            } else {
+                Glyph::Clash
+            }
+        );
+        assert_eq!(ts.tint, if online { ts_tint } else { l.tiles[7].tint });
+        assert_eq!(oc.tint, if running { oc_tint } else { l.tiles[7].tint });
+        assert_eq!(l.hit(&n, 43, 261).1, Action::Go(Page::Tail));
+        assert_eq!(l.hit(&n, 120, 261).1, Action::Go(Page::Clash));
+    }
+    let missing = layout(&mut n, &Data::default());
+    assert!(!missing.tiles[5].active && !missing.tiles[6].active);
 }
 
 #[test]

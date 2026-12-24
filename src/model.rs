@@ -193,6 +193,10 @@ fn v4(ips: &Value) -> Option<String> {
     })
 }
 impl Tail {
+    pub fn connected(&self) -> bool {
+        self.running && self.state == "Connected"
+    }
+
     pub fn parse(d: &Value) -> Self {
         let me = &d["Self"];
         let status = &d["ExitNodeStatus"];

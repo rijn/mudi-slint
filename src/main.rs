@@ -88,6 +88,22 @@ fn preview(folder: &Path) -> Result<()> {
         display.render();
         display.png(&folder.join(format!("{name}.png")))?;
     }
+    // Exercise each service combination and the full range of badge widths.
+    nav.go(screens::Page::Home);
+    let mut home = d;
+    for (name, tailscale, clash, unread) in [
+        ("home-idle", false, false, 0),
+        ("home-tailscale", true, false, 12),
+        ("home-openclash", false, true, 100),
+    ] {
+        home.ts.running = tailscale;
+        home.ts.state = if tailscale { "Connected" } else { "Stopped" }.into();
+        home.oc.running = clash;
+        home.phone.unread = unread;
+        layout(&mut nav, &home).paint(&display.ui, &nav, &home);
+        display.render();
+        display.png(&folder.join(format!("{name}.png")))?;
+    }
     Ok(())
 }
 fn main() -> Result<()> {

@@ -703,31 +703,38 @@ fn home(l: &mut Layout, d: &Data, nav: &Nav) {
         VIOLET,
         Go(Monitor),
     );
-    let unread = if d.phone.unread > 0 {
-        format!("{} new", d.phone.unread)
-    } else {
-        "—".into()
-    };
     let tiles = [
-        (Devices, Glyph::Devices, d.clients.to_string()),
-        (Sms, Glyph::Messages, unread),
-        (Settings, Glyph::Settings, String::new()),
-        (Tail, Glyph::Tailscale, String::new()),
-        (Clash, Glyph::Clash, String::new()),
-        (Phone, Glyph::Call, String::new()),
+        (Devices, Glyph::Devices),
+        (Sms, Glyph::Messages),
+        (Phone, Glyph::Call),
+        (Tail, Glyph::Tailscale),
+        (Clash, Glyph::Clash),
+        (Settings, Glyph::Settings),
     ];
-    for (index, (page, symbol, value)) in tiles.into_iter().enumerate() {
-        l.put(
-            Tile {
-                px: 8 + (index % 3) as i32 * 77,
-                wide: 70,
-                value: value.into(),
-                symbol,
-                tint: color(MUTED),
-                ..tile(Kind::Tile, page.title(), 62)
-            },
-            Go(page),
-        );
+    for (index, (page, symbol)) in tiles.into_iter().enumerate() {
+        let mut item = Tile {
+            px: 8 + (index % 3) as i32 * 77,
+            wide: 70,
+            symbol,
+            tint: color(MUTED),
+            ..tile(Kind::Tile, page.title(), 62)
+        };
+        match page {
+            Devices => item.value = d.clients.to_string().into(),
+            Sms => item.badge = d.phone.unread.min(100) as i32,
+            Tail if d.ts.connected() => {
+                item.active = true;
+                item.symbol = Glyph::TailscaleActive;
+                item.tint = color(0x50e3b3);
+            }
+            Clash if d.oc.running => {
+                item.active = true;
+                item.symbol = Glyph::ClashActive;
+                item.tint = color(0x66b8ff);
+            }
+            _ => (),
+        }
+        l.put(item, Go(page));
         if index % 3 == 2 {
             l.y += 68;
         }
@@ -1583,7 +1590,7 @@ pub fn layout(nav: &mut Nav, d: &Data) -> Layout {
             }
         }
         Tail => {
-            let active = ts.state == "Connected";
+            let active = ts.connected();
             l.hero(
                 show(&ts.state),
                 show(&ts.node),
